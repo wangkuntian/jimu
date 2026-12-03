@@ -65,6 +65,7 @@ var kernelExcludes = []string{
 	"cmd/cli/source.go",
 	"internal/assembly/portflow.go",
 	"internal/assembly/portflow_test.go",
+	"internal/assembly/wirefor_test.go",
 	"internal/capability/aliases.go",
 	"internal/capability/compose.go",
 	"internal/capability/compose_test.go",
