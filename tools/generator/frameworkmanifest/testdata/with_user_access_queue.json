@@ -377,6 +377,7 @@
       "exclude": [
         "portflow.go",
         "portflow_test.go",
+        "wirefor_test.go",
         "context_redis_empty.go",
         "context_runtime_empty.go"
       ]
@@ -1431,7 +1432,6 @@
     "internal/assembly/context_redis.go",
     "internal/assembly/context_runtime.go",
     "internal/assembly/context_test.go",
-    "internal/assembly/wirefor_test.go",
     "internal/capabilities/access/application/crud_test.go",
     "internal/capabilities/access/application/dto.go",
     "internal/capabilities/access/application/dto_test.go",
@@ -1777,5 +1777,5 @@
     "tools/logcheck/main.go"
   ],
   "generated_file_sha256": {},
-  "digest": "sha256:7dbd03a0f00b9e6555876aecd0e4c480f57d0468f9fe632c20b43789e4c0f4ac"
+  "digest": "sha256:2d16df1d96406976a448bcb56b97ee8e207b36b28fc1f26419e51494e21ed22d"
 }

@@ -34,9 +34,13 @@ var upgradeFixtureCases = []upgradeFixtureCase{
 func prepareUpgradeFixture(t *testing.T, fixture upgradeFixtureCase, scenario string) string {
 	t.Helper()
 	t.Logf("upgrade fixture: preset=%s scenario=%s", fixture.template, scenario)
+	// v2/v3 的 manifest 没有 generation 块，加载时按 manifest.GenerationDefaults 还原旧策略
+	// （tests=all、deploy=helm,k8s、cli_ui=direct）。基线必须用同一策略生成：否则内容来自当前
+	// 默认策略、manifest 却还原成旧策略，upgrade 会把 deploy 布局差异算成 New/Deleted。
+	legacy := legacyGeneration(fixture.template)
 	dir := filepath.Join(t.TempDir(), fixture.template)
 	_, err := newProjectForTest(t, NewOptions{
-		Dir: dir, Template: fixture.template, Module: fixture.module, NoTidy: true,
+		Dir: dir, Template: fixture.template, Module: fixture.module, Generation: &legacy, NoTidy: true,
 	})
 	require.NoError(t, err, "preset=%s scenario=%s generate", fixture.template, scenario)
 	downgradeManifestToV2(t, dir)
