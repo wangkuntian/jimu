@@ -23,8 +23,8 @@ Jimu 交付的是**独立 Go 项目**，不是运行时插件系统。生成项�
 | 领域 | 能力 |
 |---|---|
 | 身份与租户 | `user`、`access`、`auth`、`tenant`、`apikey`、`oauth`、`mfa`、`passkey` |
-| 数据与异步 | `queue`、`outbox`、`scheduler`、`dataops`、`search`、`cache` |
-| 安全与通信 | `encryption`、`captcha`、`uploadsec`、`notification`、`ws`、`grpc` |
+| 数据与异步 | `queue`、`outbox`、`dataops`、`search`、`cache` |
+| 安全与通信 | `encryption`、`breach`、`captcha`、`uploadsec`、`notification`、`ws`、`grpc` |
 | 运维与观测 | `audit`、`console`、`apidocs`、`storage` |
 
 驱动和资产会随能力选择、语言运行时服务和 profile 一起裁剪。具体实现以能力 `Descriptor`、`jimu check` 输出和生成项目 `.jimu/manifest.json` 为准。
