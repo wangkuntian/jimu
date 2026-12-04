@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"jimu/internal/contract"
@@ -58,20 +59,24 @@ func (s *AdminConfigService) ReloadConfig(ctx context.Context) error {
 		return err
 	}
 	for key, value := range all {
+		if !s.IsValidKey(key) {
+			// Redis 里可能残留旧版本的 key（如 rate_limit_*），不发布、不报告。
+			continue
+		}
 		s.eventBus.Publish("config.updated", map[string]string{"key": key, "value": value})
 	}
 	return nil
 }
 
-// IsValidKey 验证配置 key 是否合法
+// IsValidKey 验证配置 key 是否可热更新。
+// 只允许真正会被应用的 key：目前只有 log_level（见 internal/app/bootstrap.go 的
+// config.updated 订阅者）。收录一个“只写不读”的 key 等于向运维报告假成功。
 func (s *AdminConfigService) IsValidKey(key string) bool {
-	allowed := map[string]bool{
-		"rate_limit_rate":  true,
-		"rate_limit_burst": true,
-		"log_level":        true,
-	}
-	return allowed[key]
+	return slices.Contains(HotReloadKeys, key)
 }
+
+// HotReloadKeys 是全部可热更新的配置 key，也是 Update/Reload 的唯一白名单。
+var HotReloadKeys = []string{"log_level"}
 
 func (s *AdminConfigService) configKey(key string) string {
 	return fmt.Sprintf("%s:config:%s", s.prefix, key)
