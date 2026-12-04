@@ -8,6 +8,9 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
+	"github.com/go-playground/validator/v10"
+	"github.com/stretchr/testify/require"
 )
 
 type validateStub struct {
@@ -115,4 +118,19 @@ func TestValidateQueryBindsFreshStatePerRequest(t *testing.T) {
 	if got := get("/?status=1"); got != "|1" {
 		t.Fatalf("status-only request = %q, want |1", got)
 	}
+}
+
+// TestCustomValidationRulesAreRegistered 钉住 shared/validator 的接线：它靠 init() 把
+// mobile/password/idcard/username 注册到 gin 的 binding 引擎上，因此必须被本包引用才会生效。
+// 没人 import 时这些 tag 会在运行期报 "Undefined validation function"，而 validate.go 里
+// 对应的错误翻译分支永远走不到。
+func TestCustomValidationRulesAreRegistered(t *testing.T) {
+	v, ok := binding.Validator.Engine().(*validator.Validate)
+	require.True(t, ok, "binding 引擎必须是 go-playground/validator")
+
+	require.NoError(t, v.Var("13812345678", "mobile"), "mobile 规则必须已注册且接受合法号码")
+	require.Error(t, v.Var("12812345678", "mobile"), "非法号码必须被拒绝")
+	require.NoError(t, v.Var("Abc12345", "password"))
+	require.NoError(t, v.Var("alice_01", "username"))
+	require.NoError(t, v.Var("11010519491231002X", "idcard"))
 }
