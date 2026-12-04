@@ -64,12 +64,16 @@ func TestRateLimiterAllowsThenRejects(t *testing.T) {
 }
 
 func TestRateLimiterCleanupLocked(t *testing.T) {
-	rl := NewRateLimiter(rate.Limit(1000), 5)
+	// 用慢速率：cleanupLocked 判定的是「桶是否满」，1000 rps 下桶 5ms 就补满，
+	// 从 Allow() 到 cleanupLocked() 之间（race 检测 + 负载高时）经常已回满，
+	// 断言「已消费应保留」就会随机失败。1 rps 留出 1s 窗口，语义不变、结果确定。
+	const slow = rate.Limit(1)
+	rl := NewRateLimiter(slow, 5)
 	// 满桶（未消费）条目应被清理
-	rl.visitors["idle1"] = rate.NewLimiter(rate.Limit(1000), 5)
-	rl.visitors["idle2"] = rate.NewLimiter(rate.Limit(1000), 5)
+	rl.visitors["idle1"] = rate.NewLimiter(slow, 5)
+	rl.visitors["idle2"] = rate.NewLimiter(slow, 5)
 	// 已消费条目保留
-	used := rate.NewLimiter(rate.Limit(1000), 5)
+	used := rate.NewLimiter(slow, 5)
 	require.True(t, used.Allow())
 	rl.visitors["active"] = used
 
