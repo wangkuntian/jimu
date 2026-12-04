@@ -87,47 +87,6 @@ func (h *UploadHandler) HandleUpload(formField ...string) gin.HandlerFunc {
 	}
 }
 
-// HandleUploadMultiple 处理多文件上传
-func (h *UploadHandler) HandleUploadMultiple(formField string, maxFiles int) gin.HandlerFunc {
-	if maxFiles <= 0 || maxFiles > 20 {
-		maxFiles = 10
-	}
-
-	return func(c *gin.Context) {
-		form, err := c.MultipartForm()
-		if err != nil {
-			response.Fail(c, errors.New(errors.CodeInvalidParam, "invalid multipart form"))
-			return
-		}
-		files := form.File[formField]
-		if len(files) == 0 {
-			response.Fail(c, errors.New(errors.CodeInvalidParam, "no files uploaded"))
-			return
-		}
-		if len(files) > maxFiles {
-			response.Fail(c, errors.New(errors.CodeInvalidParam, fmt.Sprintf("too many files, max %d", maxFiles)))
-			return
-		}
-
-		results := make([]UploadResponse, 0, len(files))
-		for _, header := range files {
-			f, openErr := header.Open()
-			if openErr != nil {
-				response.Fail(c, errors.New(errors.CodeInvalidParam, "failed to read file"))
-				return
-			}
-			result, uploadErr := h.upload(c.Request.Context(), f, header)
-			_ = f.Close()
-			if uploadErr != nil {
-				response.Fail(c, uploadErr)
-				return
-			}
-			results = append(results, *result)
-		}
-		response.OK(c, results)
-	}
-}
-
 // HandleDelete 处理文件删除
 func (h *UploadHandler) HandleDelete() gin.HandlerFunc {
 	return func(c *gin.Context) {

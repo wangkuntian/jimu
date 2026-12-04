@@ -63,7 +63,6 @@ func uploadEngine(h *UploadHandler) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.POST("/upload", h.HandleUpload())
-	r.POST("/upload-multi", h.HandleUploadMultiple("files", 2))
 	r.DELETE("/delete", h.HandleDelete())
 	return r
 }
@@ -209,81 +208,6 @@ func TestHandleUploadStorageError(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
-}
-
-func TestHandleUploadMultipleSuccess(t *testing.T) {
-	st := newFakeStorage()
-	h := NewUploadHandler(UploadConfig{Storage: st})
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	r.POST("/upload-multi", h.HandleUploadMultiple("files", 3))
-
-	body := &bytes.Buffer{}
-	mw := multipart.NewWriter(body)
-	for _, f := range []struct{ name, content string }{{"a.txt", "aaa"}, {"b.txt", "bbb"}} {
-		fw, err := mw.CreateFormFile("files", f.name)
-		require.NoError(t, err)
-		_, _ = fw.Write([]byte(f.content))
-	}
-	require.NoError(t, mw.Close())
-	req := httptest.NewRequest(http.MethodPost, "/upload-multi", body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Len(t, st.uploaded, 2)
-	assert.Contains(t, w.Body.String(), `"code":0`)
-}
-
-func TestHandleUploadMultipleNoFiles(t *testing.T) {
-	st := newFakeStorage()
-	r := uploadEngine(NewUploadHandler(UploadConfig{Storage: st}))
-	body := &bytes.Buffer{}
-	mw := multipart.NewWriter(body)
-	require.NoError(t, mw.Close())
-	req := httptest.NewRequest(http.MethodPost, "/upload-multi", body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Empty(t, st.uploaded)
-}
-
-func TestHandleUploadMultipleTooManyFiles(t *testing.T) {
-	st := newFakeStorage()
-	h := NewUploadHandler(UploadConfig{Storage: st})
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	r.POST("/upload-multi", h.HandleUploadMultiple("files", 2))
-
-	body := &bytes.Buffer{}
-	mw := multipart.NewWriter(body)
-	for _, n := range []string{"a", "b", "c"} {
-		fw, err := mw.CreateFormFile("files", n+".txt")
-		require.NoError(t, err)
-		_, _ = fw.Write([]byte("x"))
-	}
-	require.NoError(t, mw.Close())
-	req := httptest.NewRequest(http.MethodPost, "/upload-multi", body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Empty(t, st.uploaded)
-}
-
-func TestHandleUploadMultipleInvalidForm(t *testing.T) {
-	st := newFakeStorage()
-	r := uploadEngine(NewUploadHandler(UploadConfig{Storage: st}))
-	req := httptest.NewRequest(http.MethodPost, "/upload-multi", strings.NewReader("not multipart"))
-	req.Header.Set("Content-Type", "text/plain")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Empty(t, st.uploaded)
 }
 
 func TestHandleDeleteSuccess(t *testing.T) {
