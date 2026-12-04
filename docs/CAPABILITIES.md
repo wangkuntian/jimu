@@ -11,12 +11,14 @@ Jimu 交付的是**独立 Go 项目**，不是运行时插件系统。生成项�
 | `full` | `validated` | 完整能力集的起点 | 全部 24 个能力与完整驱动集 |
 
 预设是裁剪起点，生成后可用 `jimu capability add` 继续组合。`basic-api` 与 `auth-api` 已在 v0.10.0 退役。
+`add` 接受逗号分隔的批次并按同一份装配集校验一次，所以互相要求的组合必须写在同一批里：
+`jimu capability add user,access,auth`。
 
 预设的预算、兼容窗口和发布阻断规则见[模板契约 v0.1](templates/v1/README.md)；生成流程与 manifest 规则见[形态与项目生成](design/profiles-and-project-generation.md)。
 
 ## experimental 组合
 
-`jimu new --with=<cap>[:<driver>]` 和 `jimu capability add <name>` 可以组合框架已有能力。该模式标记为 `support: experimental`，不承诺任意组合的兼容性。
+`jimu new --with=<cap>[:<driver>]` 和 `jimu capability add <name>[,<name>...]` 可以组合框架已有能力。该模式标记为 `support: experimental`，不承诺任意组合的兼容性。
 
 | 领域 | 能力 |
 |---|---|

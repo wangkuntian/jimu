@@ -976,3 +976,46 @@ func TestAddCapabilityToRetiredTemplateFails(t *testing.T) {
 	_, err := AddCapability(AddOptions{Dir: dir, From: FrameworkRoot(), Name: "apikey"})
 	require.ErrorContains(t, err, `template "basic-api" is retired`)
 }
+
+// TestAddCapabilityBatchUnblocksMinimalPreset 是「搭积木」的产品级护栏：minimal 项目里
+// user 的保护路由需要 auth/apikey 提供中间件，而 auth 又 Requires user —— 两条约束让任何
+// 单个能力都无法成立。逗号批次把整个集合放进同一份装配集校验一次（仍不自动补闭包），
+// 是 minimal → 身份族的唯一可行路径。
+func TestAddCapabilityBatchUnblocksMinimalPreset(t *testing.T) {
+	root := frameworkRootForTest(t)
+	dir := generateForTest(t, NewOptions{Template: "minimal"})
+
+	// 单加 user：缺中间件提供者，报错必须点名可加的提供者。
+	_, err := AddCapability(AddOptions{Dir: dir, Name: "user", From: root})
+	require.ErrorContains(t, err, "add one of: apikey, auth")
+
+	// 单加 auth：缺硬依赖，报错必须给出可直接复制的批次。
+	_, err = AddCapability(AddOptions{Dir: dir, Name: "auth", From: root})
+	require.ErrorContains(t, err, `requires "user"`)
+	require.ErrorContains(t, err, "jimu capability add auth,user")
+
+	// 同一批次写全后成立。
+	res, err := AddCapability(AddOptions{Dir: dir, Name: "user,access,auth", From: root})
+	require.NoError(t, err)
+	assert.NotEmpty(t, res.Changed)
+
+	doc, err := workspace.LoadProjectManifest(dir)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"user", "access", "auth"}, doc.Composition.Requested)
+	require.Equal(t, manifest.CompositionSupportExperimental, doc.Composition.Support)
+
+	build := exec.Command("go", "build", "./...")
+	build.Dir = dir
+	output, err := build.CombinedOutput()
+	require.NoError(t, err, "batch-added minimal project must build:\n%s", output)
+}
+
+// TestAddCapabilityBatchRejectsDriverFlag --driver 只对单个能力有意义，批次里必须拒绝而不是猜。
+func TestAddCapabilityBatchRejectsDriverFlag(t *testing.T) {
+	dir := generateForTest(t, NewOptions{Template: "minimal"})
+	before := hashTree(t, dir)
+
+	_, err := AddCapability(AddOptions{Dir: dir, Name: "user,auth", From: frameworkRootForTest(t), Driver: "memory"})
+	require.ErrorContains(t, err, "needs exactly one capability")
+	assert.Equal(t, before, hashTree(t, dir), "校验失败不得留下半成品")
+}

@@ -13,10 +13,10 @@ import (
 	"jimu/tools/generator/workspace"
 )
 
-// 本文件实现 `jimu capability add <name>`（P2.7 Task 7）：在**已生成项目**上增量加入一个能力。
+// 本文件实现 `jimu capability add <name>[,<name>...]`（P2.7 Task 7）：在**已生成项目**上增量加入能力。
 //
-// 合并口径（S8）：读 marker 的声明集/驱动集 → 并入新能力（校验 Requires 全在声明集内，缺则报错
-// 并提示先加依赖；**不自动补全闭包**）→ 经 manifest pipeline 重算 Copy/MigrationOnly/Known
+// 合并口径（S8）：读 marker 的声明集/驱动集 → 并入新能力（校验 Requires 全在声明集或本批次内，缺则
+// 报错并提示先加依赖；**不自动补全闭包**）→ 经 manifest pipeline 重算 Copy/MigrationOnly/Known
 // （marker.capabilities 只是声明集，不含迁移携带能力 —— T3 裁定 7）→ 在暂存目录重渲染并合并配置
 // → 按差异逐文件落盘（先备份、失败回滚）。
 //
@@ -24,8 +24,8 @@ import (
 
 // AddOptions 是 `jimu capability add` 的全部输入。
 type AddOptions struct {
-	Name      string // 要加入的能力名（框架全量集合）
-	Driver    string // 新增能力的驱动；空则取 Descriptor.Drivers 首项
+	Name      string // 要加入的能力名（框架全量集合）；可用逗号分隔一次加入多个
+	Driver    string // 新增能力的驱动；空则取 Descriptor.Drivers 首项（仅单能力可用）
 	From      string // 框架源根；空则从当前 jimu checkout 解析
 	Dir       string // 生成项目根
 	Module    string // 覆盖 manifest 里的 module（默认取 manifest rewrite）
@@ -34,10 +34,10 @@ type AddOptions struct {
 	Framework *manifest.Framework
 }
 
-// AddCapability 往已生成项目追加一个能力。
+// AddCapability 往已生成项目追加一个或多个能力（逗号分隔的批次按同一份装配集校验一次）。
 //
-// 校验（全部在看盘之前）：能力名属于框架全量集合；Requires 必须已全在声明集里（缺则提示
-// `jimu capability add <dep>`，**不自动补全**）；能力已在 entries（声明集 ∪ 迁移携带集）里时
+// 校验（全部在看盘之前）：能力名属于框架全量集合；Requires 必须已全在声明集或本批次里（缺则
+// 提示 `jimu capability add <dep>`，**不自动补全**）；能力已在 entries（声明集 ∪ 迁移携带集）里
 // 报错，除非 --force。
 //
 // 落盘：在 <dir> 同级建暂存目录，用 renderDerivedAll 重渲染新集合的全部产物，随后
@@ -56,6 +56,14 @@ func AddCapability(opts AddOptions) (*Result, error) {
 	if name == "" {
 		return nil, fmt.Errorf("capability name must not be empty")
 	}
+	// 逗号分隔的批次只校验一次装配集：这是「不自动补依赖」下的唯一可行路径
+	// （如 user 的保护路由需 auth 提供中间件，而 auth 又 requires user）。
+	names := make([]string, 0, 4)
+	for _, part := range strings.Split(name, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			names = append(names, trimmed)
+		}
+	}
 	dir := absPath(opts.Dir)
 	previous, err := workspace.LoadProjectManifest(dir)
 	if err != nil {
@@ -65,7 +73,7 @@ func AddCapability(opts AddOptions) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("framework source root is unavailable for capability add: pass --from=<jimu checkout>: %w", err)
 	}
-	next, err := frameworkmanifest.ExportForAdd(root, previous, name, opts.Driver, opts.Force, opts.Framework)
+	next, err := frameworkmanifest.ExportForAdd(root, previous, names, opts.Driver, opts.Force, opts.Framework)
 	if err != nil {
 		return nil, err
 	}
