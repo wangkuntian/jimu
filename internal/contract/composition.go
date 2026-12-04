@@ -10,11 +10,6 @@ const (
 	ValidityInvalid Validity = "invalid"
 )
 
-// Valid 判断取值是否为已定义的合法性状态。
-func (v Validity) Valid() bool {
-	return v == ValidityValid || v == ValidityInvalid
-}
-
 // SupportLevel 描述一个能力组合获得的官方支持程度，与合法性正交：
 // 非法组合仍可带支持级别用于报告，合法组合也未必达到 certified。
 type SupportLevel string
@@ -27,16 +22,6 @@ const (
 	// SupportExperimental 专家组合或未经完整验证的子集。
 	SupportExperimental SupportLevel = "experimental"
 )
-
-// Valid 判断取值是否为已定义的支持级别。
-func (s SupportLevel) Valid() bool {
-	switch s {
-	case SupportCertified, SupportValidated, SupportExperimental:
-		return true
-	default:
-		return false
-	}
-}
 
 // ProvidedPort 声明能力在装配期注册的 contract 端口。
 // Name 必须与 assembly.Context.Provide 使用的名字一致。

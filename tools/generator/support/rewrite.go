@@ -312,18 +312,6 @@ func moduleDirectiveValue(content string) string {
 	return m[1]
 }
 
-// ruleApplies 判定规则作用域：gomod 只认 go.mod，go 只认 .go，all 认全部白名单文本文件。
-func ruleApplies(scope, base string) bool {
-	switch scope {
-	case "gomod":
-		return base == "go.mod"
-	case "go":
-		return strings.HasSuffix(base, ".go")
-	default:
-		return true
-	}
-}
-
 // isRewriteTarget 判定文件是否属于可重写文本（后缀白名单或 Makefile/Dockerfile）。
 func isRewriteTarget(base string) bool {
 	if base == "Makefile" || base == "Dockerfile" {

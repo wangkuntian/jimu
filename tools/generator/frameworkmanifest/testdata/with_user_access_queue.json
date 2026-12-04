@@ -1558,7 +1558,6 @@
     "internal/contract/client.go",
     "internal/contract/client_test.go",
     "internal/contract/composition.go",
-    "internal/contract/composition_test.go",
     "internal/contract/events.go",
     "internal/contract/job.go",
     "internal/contract/module.go",
@@ -1649,8 +1648,6 @@
     "internal/platform/http/middleware/security.go",
     "internal/platform/http/middleware/security_headers.go",
     "internal/platform/http/middleware/security_test.go",
-    "internal/platform/http/middleware/signature.go",
-    "internal/platform/http/middleware/signature_test.go",
     "internal/platform/http/middleware/tenant_context_test.go",
     "internal/platform/http/middleware/timeout.go",
     "internal/platform/http/middleware/timeout_test.go",
@@ -1777,5 +1774,5 @@
     "tools/logcheck/main.go"
   ],
   "generated_file_sha256": {},
-  "digest": "sha256:2d16df1d96406976a448bcb56b97ee8e207b36b28fc1f26419e51494e21ed22d"
+  "digest": "sha256:5281651d1260010605e670cda16b1db29c89ee97e34d46100e6d2bb415ca43b9"
 }

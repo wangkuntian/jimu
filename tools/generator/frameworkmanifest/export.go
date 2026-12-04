@@ -212,8 +212,9 @@ func resolutionFor(doc manifest.Document, selected selection) Resolution {
 	}
 }
 
-// ExportForAdd 在原有声明集上增加一个能力。硬依赖必须已经存在，避免 add 静默改变用户选择。
-func ExportForAdd(root string, previous manifest.Document, name, driver string, force bool, framework *manifest.Framework) (manifest.Document, error) {
+// ExportForAdd 在原有声明集上增加一个或多个能力（同一批次只校验一次装配集）。
+// 硬依赖必须已存在或已写在同一批次里：add 不自动补闭包，避免静默改变用户选择。
+func ExportForAdd(root string, previous manifest.Document, names []string, driver string, force bool, framework *manifest.Framework) (manifest.Document, error) {
 	if err := manifest.Validate(previous); err != nil {
 		return manifest.Document{}, fmt.Errorf("validate previous manifest: %w", err)
 	}
@@ -226,33 +227,63 @@ func ExportForAdd(root string, previous manifest.Document, name, driver string, 
 			previous.Selection.Template,
 		)
 	}
+	added := make([]string, 0, len(names))
+	for _, raw := range names {
+		name := strings.TrimSpace(raw)
+		if name != "" && !slices.Contains(added, name) {
+			added = append(added, name)
+		}
+	}
+	if len(added) == 0 {
+		return manifest.Document{}, fmt.Errorf("capability name must not be empty")
+	}
+	if driver != "" && len(added) > 1 {
+		return manifest.Document{}, fmt.Errorf("--driver needs exactly one capability, got %d", len(added))
+	}
 	for _, capability := range previous.Capabilities {
-		if capability.Name != name || !capability.MigrationOnly || force {
+		if !capability.MigrationOnly || force || !slices.Contains(added, capability.Name) {
 			continue
 		}
-		return manifest.Document{}, fmt.Errorf("capability %q is already present only as a migration carry; pass --force to promote it to a full declared capability", name)
+		return manifest.Document{}, fmt.Errorf("capability %q is already present only as a migration carry; pass --force to promote it to a full declared capability", capability.Name)
 	}
-	if contains(previous.Selection.Capabilities, name) && !force {
-		return manifest.Document{}, fmt.Errorf("capability %q is already present as a declared capability (already selected)", name)
+	if !force {
+		for _, name := range added {
+			if contains(previous.Selection.Capabilities, name) {
+				return manifest.Document{}, fmt.Errorf("capability %q is already present as a declared capability (already selected)", name)
+			}
+		}
 	}
 	selected := slices.Clone(previous.Selection.Capabilities)
-	if !contains(selected, name) {
-		selected = append(selected, name)
+	for _, name := range added {
+		if !contains(selected, name) {
+			selected = append(selected, name)
+		}
 	}
 	all, _ := allDescriptors()
-	// add 的产品规则是不自动补依赖：新增能力的硬依赖必须已在现有装配集中。
-	for _, descriptor := range all {
-		if descriptor.Name != name {
-			continue
-		}
-		for _, required := range descriptor.Requires {
-			if !contains(selected, required) {
-				return manifest.Document{}, fmt.Errorf("capability %q requires %q; add it first (add the dependency first)", name, required)
+	// add 的产品规则是不自动补依赖：新增能力的硬依赖必须已在现有装配集或本批次里。
+	// 批次是用户显式写全的集合，不是 resolver 自动补的闭包。
+	for _, name := range added {
+		for _, descriptor := range all {
+			if descriptor.Name != name {
+				continue
+			}
+			for _, required := range descriptor.Requires {
+				if contains(selected, required) {
+					continue
+				}
+				batch := slices.Clone(added)
+				if !slices.Contains(batch, required) {
+					batch = append(batch, required)
+				}
+				return manifest.Document{}, fmt.Errorf(
+					"capability %q requires %q; add it first (add the dependency first: jimu capability add %s)",
+					name, required, strings.Join(batch, ","))
 			}
 		}
 	}
 	drivers := cloneDrivers(previous.Composition.Drivers)
 	if driver != "" {
+		name := added[0]
 		var descriptor contract.Descriptor
 		found := false
 		for _, candidate := range all {
@@ -283,13 +314,15 @@ func ExportForAdd(root string, previous manifest.Document, name, driver string, 
 		Support:                  contract.SupportExperimental,
 	})
 	if err := composed.Err(); err != nil {
-		return manifest.Document{}, fmt.Errorf("capability %q cannot be added: %w", name, err)
+		return manifest.Document{}, fmt.Errorf("capability %q cannot be added: %w", strings.Join(added, ","), err)
 	}
 	// Rebuild from the requested baseline so capabilities auto-added by an
 	// earlier resolution stay auto-added instead of becoming requested.
 	requested := slices.Clone(previous.Composition.Requested)
-	if !contains(requested, name) {
-		requested = append(requested, name)
+	for _, name := range added {
+		if !contains(requested, name) {
+			requested = append(requested, name)
+		}
 	}
 	with := strings.Join(requested, ",")
 	module := previous.Framework.Module
@@ -300,7 +333,7 @@ func ExportForAdd(root string, previous manifest.Document, name, driver string, 
 		}
 	}
 	profile := ""
-	if force && contains(previous.Selection.Capabilities, name) {
+	if force && len(added) == 1 && contains(previous.Selection.Capabilities, added[0]) {
 		// Rebuilding an existing profile selection must preserve its profile identity;
 		// otherwise an idempotent --force run would rewrite only metadata.
 		profile = previous.Selection.Profile

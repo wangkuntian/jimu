@@ -49,7 +49,7 @@ func DiagnoseWithOverlay(doc manifest.Document, overlay []capability.Descriptor)
 	})
 	diagnostics := slices.Clone(result.Diagnostics)
 	diagnostics = append(diagnostics, runtimeServiceDiagnostics(result, doc)...)
-	diagnostics = append(diagnostics, middlewareDiagnostics(result.Resolved)...)
+	diagnostics = append(diagnostics, middlewareDiagnostics(result.Resolved, overlay)...)
 	capability.SortDiagnostics(diagnostics)
 	return diagnostics
 }
@@ -150,7 +150,7 @@ func runtimeServiceDiagnostics(result capability.ComposeResult, doc manifest.Doc
 	return diagnostics
 }
 
-func middlewareDiagnostics(caps []capability.Descriptor) []capability.Diagnostic {
+func middlewareDiagnostics(caps, overlay []capability.Descriptor) []capability.Diagnostic {
 	var diagnostics []capability.Diagnostic
 	hasProtectedRoutes := false
 	var primary []string
@@ -206,10 +206,26 @@ func middlewareDiagnostics(caps []capability.Descriptor) []capability.Diagnostic
 			Code:    capability.CodeMiddlewareProviderMissing,
 			Path:    "capabilities.*.protected_http_middleware",
 			Message: "protected routes are selected but no capability provides protected middleware",
-			Fix:     "add a capability that provides protected middleware",
+			Fix:     middlewareProviderFix(overlay),
 		})
 	}
 	return diagnostics
+}
+
+// middlewareProviderFix 点名可选的提供者。组合入口（new --with / capability add）拿不到这份
+// 清单时，用户只能看到「add a capability」却不知道该加哪个。
+func middlewareProviderFix(overlay []capability.Descriptor) string {
+	var providers []string
+	for _, descriptor := range overlay {
+		if descriptor.ProtectedHTTPMiddleware != capability.ProtectedHTTPMiddlewareNone {
+			providers = append(providers, descriptor.Name)
+		}
+	}
+	slices.Sort(providers)
+	if len(providers) == 0 {
+		return "add a capability that provides protected middleware"
+	}
+	return "add one of: " + strings.Join(providers, ", ")
 }
 
 func mergeSections(merges []manifest.MergeAction, destination string) (map[string]bool, bool) {

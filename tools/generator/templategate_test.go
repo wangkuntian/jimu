@@ -362,18 +362,6 @@ func dockerTestEnv(cache string, extra ...string) []string {
 	return append(env, extra...)
 }
 
-func runMakeForTemplate(t *testing.T, dir string, env []string, target string) string {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-	defer cancel()
-	command := exec.CommandContext(ctx, "make", target)
-	command.Dir = dir
-	command.Env = env
-	output, err := command.CombinedOutput()
-	require.NoError(t, err, "make %s failed:\n%s", target, output)
-	return string(output)
-}
-
 func loadTemplateBudgets(t *testing.T) templateBudgets {
 	t.Helper()
 	path := filepath.Join(frameworkRootForTest(t), "docs", "templates", "v1", "budgets.json")

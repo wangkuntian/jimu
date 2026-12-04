@@ -6,11 +6,12 @@
 
 - Go 版本满足 `go.mod` 声明。
 - Python 3.9 或更高版本。
-- 当前环境无需外部数据库或 Redis；默认实验只使用 `basic-api`。
-- 在 Jimu checkout 中先构建带目标版本戳的开发 CLI：
+- 当前环境无需外部数据库或 Redis；默认实验只使用 `minimal`。
+- 在 Jimu checkout 中先生成开发用 bundle 并构建带目标版本戳的 CLI。`--from` 会校验 bundle 的 version/commit 与 CLI 注入值一致，两步必须使用同一个 `APP_VERSION`：
 
 ```bash
-make build-cli APP_VERSION=v0.8.0
+make bundle-meta APP_VERSION=v0.13.1
+make build-cli APP_VERSION=v0.13.1
 ```
 
 ## 采集
@@ -30,7 +31,7 @@ python3 scripts/experiment_v0_8_0.py \
 python3 scripts/experiment_v0_8_0.py --self-test
 ```
 
-少于三次运行会被拒绝。每次运行在独立临时目录中生成 `basic-api`、构建并启动服务，等待管理端口 `/readyz` 返回成功，然后依次测量 `jimu check --json`、`jimu check --json --deep` 和 `jimu upgrade --check --json --diff`。
+少于三次运行会被拒绝。每次运行在独立临时目录中生成 `minimal`、构建并启动服务，等待管理端口 `/readyz` 返回成功，然后依次测量 `jimu check --json`、`jimu check --json --deep` 和 `jimu upgrade --check --json --diff`。
 
 ## 固定指标
 
@@ -54,8 +55,10 @@ python3 scripts/experiment_v0_8_0.py --self-test
 
 ## 版本基线
 
-首版基线见 [v0.8.0](experiments/v0.8.0.md)。后续版本使用同一模板、命令、指标定义和至少三次运行的口径更新，并保留上一版本文件。
+首版基线见 [v0.8.0](experiments/v0.8.0.md)。后续版本使用同一命令、指标定义和至少三次运行的口径更新，并保留上一版本文件。
+
+`v0.10.0` 退役 `basic-api` 后，采集口径改用 `minimal`（同为无外部依赖）；`v0.8.0` 基线由 `basic-api` 采集，两者不可直接比较，引用时需注明口径。
 
 每个版本至少检查一次异常列表。失败、确定性下降或明显离群值必须分流为带编号的需求、缺陷或文档问题；仅展示图表或数字不算完成。
 
-当前口径只覆盖本机 `basic-api` 路径，不替代干净机器 CI、真实项目升级验证或生产环境性能承诺。
+当前口径只覆盖本机 `minimal` 路径，不替代干净机器 CI、真实项目升级验证或生产环境性能承诺。
