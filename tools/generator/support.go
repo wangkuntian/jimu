@@ -28,10 +28,6 @@ func SelfCheck(dir string) error {
 	return support.SelfCheck(dir)
 }
 
-func modulePathCollides(to, name string) bool { return support.ModulePathCollides(to, name) }
-
-func artifactName(module string) string { return support.ArtifactName(module) }
-
 func isRewriteTarget(base string) bool { return support.IsRewriteTarget(base) }
 
 func relPath(root, path string) string { return support.RelPath(root, path) }

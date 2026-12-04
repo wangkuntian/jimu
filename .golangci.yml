@@ -44,9 +44,6 @@ linters:
           - errcheck
           - bodyclose
           - noctx
-      - path: tools/generator/
-        linters:
-          - unused
       # 既有代码缺少 package comment，P1 统一补充
       - linters:
           - staticcheck
