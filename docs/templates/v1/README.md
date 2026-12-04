@@ -108,6 +108,8 @@ jimu upgrade <dir>                     # 显式升级事务
 
 ## 升级支持窗口
 
+> 本节是模板契约 `v0.1`（v0.5.0/v0.6.0）当时的记录。当前裁定见[升级](../../UPGRADING.md)：v1.0.0 之前不保证跨版本升级。
+
 - 支持从 `v0.5.0` 及之后生成、manifest schema v2/v3 的 `minimal` / `auth` 项目升级到当前 certified 预设。
 - `basic-api` / `auth-api` 已在 v0.10.0 退役：由它们生成的项目执行 `jimu upgrade` 直接硬失败，需按新预设重新生成。
 - `v0.4.x` 和 schema v1 项目不支持直接升级，使用目标版本重新生成并人工迁移。

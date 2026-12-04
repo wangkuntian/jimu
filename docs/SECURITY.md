@@ -37,8 +37,8 @@
 
 | 版本 | 安全修复 | 说明 |
 |---|---|---|
-| 0.7.x 最新 patch | ✅ | 只保证当前 0.7.x 的最新 patch |
-| 0.7.x 旧 patch、0.6.x、0.5.x | ❌ | 不 backport；先升级到当前最新 patch |
+| 当前 minor 的最新 patch（0.13.x） | ✅ | 只保证当前 minor 的最新 patch |
+| 当前 minor 的旧 patch、更早版本 | ❌ | 不 backport；先升级到当前最新 patch |
 | 0.4.x 及更早 | ❌ | 重新生成项目并人工迁移 |
 | `--with` / `capability add` | ❌ | experimental，不承诺安全修复或升级兼容 |
 
@@ -84,20 +84,19 @@
 
 ## 安全修复演练
 
+**状态**：已停止。v0.5 项目快照与 `basic-api`/`auth-api` 模板在 v0.10.0 退役时一并删除，
+`scripts/security_upgrade_drill.sh` 与 `TestUpgradeFixtures` 的升级场景已不存在。
+0.x 不保证跨版本升级（见[升级](UPGRADING.md)），因此当前不提供跨版本安全修复演练；
+安全修复随生成模板发布，验证依据是生成项目自己的 tidy/build/test 与 `jimu check`。
+下面的记录属于 v0.7.1 当时的历史证据，命令已不可重跑。
+
 **日期**：2026-11-03
 
 **发布版本**：`v0.7.1`
 
 **修复**：生成模板现在真正执行 `http.allowed_origins` 和 `http.trusted_proxies`，并补充基线安全 Header；`allowed_origins` 中出现 `*` 会在启动时拒绝。
 
-**旧项目样本**：`tools/generator/testdata/upgrade/v0.5/basic-api`（v0.5.0，manifest schema v2）
-
-演练命令：
-
-```bash
-bash scripts/security_upgrade_drill.sh
-JIMU_HEAVY_MATRIX=1 go test ./tools/generator -run TestUpgradeFixtures -count=1
-```
+**旧项目样本**：`tools/generator/testdata/upgrade/v0.5/basic-api`（v0.5.0，manifest schema v2；已删除）
 
 结果：
 
@@ -105,9 +104,9 @@ JIMU_HEAVY_MATRIX=1 go test ./tools/generator -run TestUpgradeFixtures -count=1
 - `upgrade --check` 报告 5 个 `modified`、0 个 `conflict`；变更路径为 `internal/app/app.go`、`internal/app/router.go`、`internal/app/router_test.go`、`internal/config/config.go`、`internal/platform/http/middleware.go`。
 - 实际 `upgrade` 完成 tidy/build/test，`verified: true`，manifest 升级到 schema v3。
 - 升级后的项目包含 `SecurityHeaders()`、CORS 装配和可信代理配置，生成项目测试验证了允许/拒绝来源与安全 Header。
-- `TestUpgradeFixtures` 对 `basic-api` 和 `auth-api` 的 20 个升级场景通过。
+- `TestUpgradeFixtures` 对 `basic-api` 和 `auth-api` 的 20 个升级场景通过（该 fixture 与测试已随模板退役移除）。
 
-该演练使用真实 v0.5 项目快照验证发布候选的升级链路；它不是 CVE 公告演练，不伪造漏洞编号。
+该演练当时使用真实 v0.5 项目快照验证发布候选的升级链路；它不是 CVE 公告演练，不伪造漏洞编号。
 
 ## 安全最佳实践
 

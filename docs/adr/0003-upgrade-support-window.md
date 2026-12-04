@@ -1,5 +1,8 @@
 # 将升级支持窗口限定为 v0.5.0 起的认证模板
 
+> **状态：已被替代（2026-12-03）。** 本文承诺的对象 `basic-api` / `auth-api` 已在 v0.10.0 退役，manifest schema 已到 v4，所述窗口不再成立。
+> 当前裁定：**v1.0.0 之前不保证跨版本升级。** 0.x 的 `jimu upgrade` 只保证同一 minor 内的三方比较、冲突不覆盖与失败回滚；跨 minor 升级需重新生成并人工合并。`--with` 与 `capability add` 仍不获得组合级承诺。v1.0.0 之后是否恢复跨版本窗口另行裁定。以下是历史正文。
+
 Jimu 只对 `v0.5.0` 及之后、使用 manifest schema v2/v3 的 `basic-api` / `auth-api` 项目承诺 `jimu upgrade` 兼容。`v0.4.x` 和 schema v1 项目继续采用“重新生成 + 人工迁移”；`--with` 与 `capability add` 保持 experimental，不获得组合级升级承诺。安全修复只保证当前 0.7.x 的最新 patch，旧 patch 不 backport，用户先升级到最新 patch。
 
 ## 考虑过的方案
