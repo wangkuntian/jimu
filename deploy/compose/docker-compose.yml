@@ -1,6 +1,6 @@
 services:
   mariadb:
-    image: mariadb:12.3.3-noble
+    image: mariadb:12.3.4-noble
     restart: unless-stopped
     environment:
       MARIADB_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
