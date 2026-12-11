@@ -69,31 +69,6 @@ func validateShape(shape string) error {
 // frameworkModule 是框架仓自身的模块路径（S7 的发现判据 + 受控重写的源前缀）。
 const frameworkModule = "jimu"
 
-// kernelDirs 是内核必需目录（S1 的原样复制集）：不含任何能力目录，也不含 profiles 的形态目录
-// （registry/<shape>/active 由 RenderShape 生成，profiles.go 单列在 kernelFiles）。
-var kernelDirs = []string{
-	"internal/platform",
-	"internal/app",
-	"internal/assembly",
-	"internal/capability",
-	"internal/contract",
-	"internal/config",
-	"internal/shared",
-	"internal/e2e",
-	"conf",
-	"cmd/server",
-	"cmd/cli",
-}
-
-// kernelFiles 是内核必需的单文件（相对框架仓根）。
-var kernelFiles = []string{
-	"internal/profiles/profiles.go",
-	"go.mod",
-	"go.sum",
-	".golangci.yml",
-	".gitignore",
-}
-
 // ParseCapabilitySet 解析 --profile / --with（互斥）+ --shape。
 //
 //	--profile=<name>：能力集 = registry.Lookup(name) 的清单（含 Ungated）；

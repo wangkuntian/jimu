@@ -16,9 +16,6 @@ type EmailConfig struct {
 	Username string `mapstructure:"username"`
 	Password string `mapstructure:"password"`
 	From     string `mapstructure:"from"`
-	// 可选：使用第三方 API（SendGrid、SES 等）
-	Provider string `mapstructure:"provider"` // smtp, sendgrid, ses
-	APIKey   string `mapstructure:"api_key"`
 }
 
 // Email 邮件通知实现
@@ -31,11 +28,12 @@ func NewEmail(config EmailConfig) *Email {
 	return &Email{config: config}
 }
 
+// Send 通过标准 SMTP 发送。
+//
+// 目前只有 SMTP 一种实现：EmailSection 没有 provider 字段，wire 也不传，
+// 这里保留一个返回「not implemented」的分支只会让人以为换 provider 能用。
 func (e *Email) Send(ctx context.Context, msg Message) error {
-	if e.config.Provider == "smtp" || e.config.Provider == "" {
-		return e.sendSMTP(ctx, msg)
-	}
-	return fmt.Errorf("email provider %q not implemented", e.config.Provider)
+	return e.sendSMTP(ctx, msg)
 }
 
 func (e *Email) SendBatch(ctx context.Context, msgs []Message) error {

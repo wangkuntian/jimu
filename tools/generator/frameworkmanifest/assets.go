@@ -2,9 +2,7 @@ package frameworkmanifest
 
 import (
 	"maps"
-	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"jimu/internal/contract"
@@ -144,17 +142,4 @@ func includeAuthSecrets(selected selection) bool {
 		}
 	}
 	return false
-}
-
-func assetFiles(root string, selected selection) []string {
-	var files []string
-	for _, action := range assetActions(root, selected) {
-		files = append(files, action.Source)
-	}
-	sort.Strings(files)
-	return files
-}
-
-func assetRoot(value string) string {
-	return filepath.ToSlash(value)
 }

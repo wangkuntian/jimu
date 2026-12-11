@@ -89,7 +89,8 @@ func Bootstrap(container *Container, components []contract.Component, jobs []con
 		container.Logger.Infow("module events registered", "name", module.Name())
 	}
 
-	// 注册配置热更新处理器
+	// 注册配置热更新处理器。只能处理 HotReloadKeys 里真正生效的 key：
+	// 其它 key 写入后无人消费，日志若也报 applied 就是假成功。
 	container.EventBus.Subscribe("config.updated", func(payload interface{}) {
 		m, ok := payload.(map[string]string)
 		if !ok {
@@ -102,6 +103,9 @@ func Bootstrap(container *Container, components []contract.Component, jobs []con
 				container.Logger.Errorw("apply config.updated log_level failed", "error", err.Error())
 				return
 			}
+		default:
+			container.Logger.Warnw("config.updated key is not hot-reloadable, ignored", "key", m["key"])
+			return
 		}
 		container.Logger.Infow("config updated applied", "key", m["key"], "value", m["value"])
 	})

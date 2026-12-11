@@ -291,8 +291,7 @@ type BreakerConfig struct {
 }
 
 // RateLimitConfig 限流维度配置（全局 IP 令牌桶见 server.rate_limit_*）。
-// API Key 维度限流需前置 APIKeyAuthMiddleware，由业务路由按需挂载
-// capabilities/apikey/middleware.APIKeyRateLimitMiddleware，因此不做全局配置。
+// 目前只支持租户维度；API Key 维度限流没有实现，新增前请先定配置键与认证中间件的连线方式。
 type RateLimitConfig struct {
 	Tenant RateLimitDimension `mapstructure:"tenant"` // 租户维度（Redis 滑动窗口，全局挂载）
 }

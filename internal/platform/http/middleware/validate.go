@@ -9,6 +9,11 @@ import (
 	"jimu/internal/shared/i18n"
 	"jimu/internal/shared/response"
 
+	// 自定义校验规则（mobile/password/idcard/username）由该包的 init 注册到 gin 的 binding
+	// 引擎上；不引用它时规则从未生效，下面 translateValidationMessage 里的同名 tag 也就变成
+	// 无法触发的分支。
+	_ "jimu/internal/shared/validator"
+
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 )

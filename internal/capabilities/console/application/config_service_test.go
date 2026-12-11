@@ -80,12 +80,10 @@ func TestAdminConfigServiceUpdateConfigError(t *testing.T) {
 
 func TestAdminConfigServiceIsValidKey(t *testing.T) {
 	svc := &AdminConfigService{}
-	for _, key := range []string{"rate_limit_rate", "rate_limit_burst", "log_level"} {
-		assert.True(t, svc.IsValidKey(key))
+	assert.True(t, svc.IsValidKey("log_level"), "唯一真正生效的热更新 key")
+	for _, key := range []string{"rate_limit_rate", "rate_limit_burst", "feature_flags", "nope", ""} {
+		assert.False(t, svc.IsValidKey(key), "%q 写进 Redis 也没人读，不得报告成功", key)
 	}
-	assert.False(t, svc.IsValidKey("feature_flags"))
-	assert.False(t, svc.IsValidKey("nope"))
-	assert.False(t, svc.IsValidKey(""))
 }
 
 func TestAdminConfigServiceConfigKey(t *testing.T) {

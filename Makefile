@@ -35,7 +35,9 @@ SCAFFOLD_COMPOSITION_TESTS := ^(TestRepresentativeCompositionMatrix|TestComposit
 ENV ?= dev
 VERSION ?= dev
 APP_VERSION ?= dev
-LDFLAGS := -X main.version=$(APP_VERSION)
+# 与 release.yml 一致：CLI 自报的 template bundle 元数据必须能通过 `--from` 校验。
+GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
+LDFLAGS := -X main.version=$(APP_VERSION) -X jimu.BundleVersion=$(APP_VERSION) -X jimu.BundleCommit=$(GIT_COMMIT) -X jimu.ContractVersion=v0.1 -X jimu/internal/profiles.Version=$(APP_VERSION)
 
 COMPOSE_FILE := deploy/compose/docker-compose.yml
 COMPOSE_ALL_FILE := deploy/compose/compose.observability.yml
@@ -257,13 +259,13 @@ test-scaffold-audit: ## 审计 minimal/auth 生成产物的构建、Compose 与 
 test-scaffold-matrix: ## 运行完整生成器矩阵（夜间/手动；需 Docker）
 	JIMU_HEAVY_MATRIX=1 go test ./tools/generator/ -count=1 -timeout 60m -v
 
-test-scaffold-upgrade: ## 运行 v0.5 upgrade fixtures 的升级场景门禁
+test-scaffold-upgrade: ## 运行升级事务与退役模板拒绝门禁（现场生成 auth，需 Docker）
 	JIMU_HEAVY_MATRIX=1 go test ./tools/generator/ -count=1 -timeout 30m -v -run '$(SCAFFOLD_UPGRADE_TESTS)'
 
 test-scaffold-composition: ## 运行固定 pairwise 组合与冲突负例门禁
 	JIMU_HEAVY_MATRIX=1 go test ./tools/generator/ -count=1 -timeout 30m -v -run '$(SCAFFOLD_COMPOSITION_TESTS)'
 
-clean-room-e2e: ## 用本地 Release CLI 在临时目录验证 basic-api/auth-api（需 Docker）
+clean-room-e2e: ## 用本地 Release CLI 在临时目录验证 minimal/auth（需 Docker）
 	@set -euo pipefail; \
 	work="$$(mktemp -d "$${TMPDIR:-/tmp}/jimu-clean-room.XXXXXX")"; \
 	trap 'chmod -R u+w "$$work" 2>/dev/null || true; rm -rf "$$work"' EXIT; \

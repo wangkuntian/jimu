@@ -83,7 +83,7 @@ def run_once(args: argparse.Namespace, run_number: int) -> dict[str, Any]:
     jimu = args.jimu.resolve()
     with tempfile.TemporaryDirectory(prefix="jimu-v080-benchmark-") as raw_temp:
         temp = Path(raw_temp)
-        project = temp / "basic-api"
+        project = temp / "minimal"
         env = os.environ.copy()
         env["GOWORK"] = "off"
         started = time.perf_counter()
@@ -92,7 +92,7 @@ def run_once(args: argparse.Namespace, run_number: int) -> dict[str, Any]:
                 str(jimu),
                 "new",
                 str(project),
-                "--template=basic-api",
+                "--profile=minimal",
                 "--module=example.com/jimu-benchmark",
                 f"--from={framework_root}",
             ],
@@ -329,7 +329,7 @@ def main() -> int:
             "git": git_provenance(framework_root),
         },
         "inputs": {
-            "template": "basic-api",
+            "profile": "minimal",
             "runs": args.runs,
             "network_upload": False,
         },

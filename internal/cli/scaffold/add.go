@@ -26,15 +26,19 @@ func printAddPlan(w io.Writer, res *generator.Result, dryRun bool) {
 		for _, rel := range res.Changed {
 			b.WriteString("  " + rel + "\n")
 		}
+	} else {
+		// add 不跑 tidy/build（比 new 快），所以必须把「未验证」写出来，否则编译错误要到用户
+		// 下次自己构建才暴露。
+		b.WriteString("  unverified   no tidy/build was run; verify with `jimu check --deep` (or `go build ./...`)\n")
 	}
 	_, _ = io.WriteString(w, b.String())
 }
 
 func NewAddCommand(resolve templatesource.Resolver) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "add <name>",
-		Short: "Add a capability to an existing generated project",
-		Long: `Add a capability to an existing generated project.
+		Use:   "add <name>[,<name>...]",
+		Short: "Add one or more capabilities to an existing generated project",
+		Long: `Add one or more capabilities to an existing generated project.
 
 读取 <dir>/.jimu/manifest.json（模块路径、声明集、驱动集），按同一套渲染管线在暂存目录
 重渲染后逐文件落盘：生成文件（DO NOT EDIT）被覆盖，configs/*.yaml 与 deploy/helm/values.yaml
@@ -42,10 +46,14 @@ func NewAddCommand(resolve templatesource.Resolver) *cobra.Command {
 冲突、缺失依赖、端口、驱动、迁移/配置/中间件问题都在落盘前失败；落盘使用与 upgrade 相同的
 manifest 事务，任一失败按原字节回滚，不留半成品。
 
-硬依赖必须已在项目里 —— 缺依赖直接报错并提示先加依赖，不会自动补全。既有驱动选择与
-auto-added 语义会保留，支持级别保持 experimental。
+可以用逗号一次加入多个能力，整个批次按同一份装配集校验一次：
+
+  jimu capability add user,access,auth
+
+硬依赖必须已在项目里或写在同一批次里 —— 缺依赖直接报错并提示需要补哪些，不会自动补全闭包。
+既有驱动选择与 auto-added 语义会保留，支持级别保持 experimental。
 能力已在 catalog entries 里时用 --force 才允许重建。预设（minimal/auth/full）是裁剪起点，
-可以继续追加能力；带驱动的能力用 --driver 指定实现。`,
+可以继续追加能力；带驱动的能力用 --driver 指定实现（仅单能力可用）。`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 && tuiAvailable(cmd) {
 				return nil

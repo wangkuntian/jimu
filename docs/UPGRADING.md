@@ -4,16 +4,19 @@
 
 ## 支持窗口
 
+**v1.0.0 之前不保证跨版本升级。** 0.x 的 `jimu upgrade` 保证的是同一 minor 内 Release CLI 之间的三方比较、冲突不覆盖与失败回滚；跨 minor 的升级结果不承诺可用，需重新生成并人工合并。
+
 | 项目类型 | 是否支持升级 | 说明 |
 |---|---|---|
-| `v0.5.0` 及之后生成的官方模板项目（manifest schema v2/v3） | 支持 | 使用与项目兼容的 Release CLI；升级前先运行 `--check` |
+| 同一 minor 的 Release CLI 之间 | 支持 | 升级前先运行 `--check`；冲突不覆盖、失败自动回滚 |
+| 跨 minor（如 `v0.12.x` → `v0.13.x`） | 不保证 | 0.x 不承诺跨版本升级；用目标版本重新生成到新目录，人工 diff 后迁移 |
 | `v0.4.x` 或 schema v1 项目 | 不支持直接升级 | 用目标版本重新生成到新目录，人工 diff 后迁移 |
 | `--with` 组合与 `capability add` 项目 | 不承诺 | 保持 `experimental`；只保证显式可检查，不承诺组合稳定性 |
 | 已有数据库 schema | 不自动迁移 | 升级只更新生成项目文件；数据库迁移按项目发布流程单独执行 |
 
-安全修复只保证当前 0.7.x 的最新 patch。旧版本不提供安全 backport；需要修复时先升级到最新 patch。策略与取舍见 [ADR 0003](adr/0003-upgrade-support-window.md)。
+安全修复只保证当前 0.13.x 的最新 patch。旧版本不提供安全 backport；需要修复时先升级到最新 patch。策略与取舍见 [ADR 0003](adr/0003-upgrade-support-window.md)（该 ADR 所述窗口已被 0.x 裁定替代）。
 
-跨大版本升级仍建议先 `--check`，再在分支或临时副本上实际执行一次。遇到 `conflict` 时保留本地改动，人工合并后重新检查；不要用 `--force` 或其他方式绕过冲突。
+跨 minor 时 `--check` 只报告差异，不保证升级后可用。确需尝试时，在分支或临时副本上执行，遇到 `conflict` 保留本地改动、人工合并后重新检查；不要用 `--force` 或其他方式绕过冲突。
 
 ## 基本命令
 
@@ -119,6 +122,6 @@ jimu upgrade <dir> --check --json --diff
 
 ## 支持边界
 
-当前支持窗口、模板契约和兼容性承诺见[模板契约 v0.1](templates/v1/README.md)。跨大版本升级遇到 `conflict` 时先保留本地改动，人工合并后重新运行 `--check`。
+当前支持窗口见本节开头的 0.x 裁定；跨 minor 不保证成功。遇到 `conflict` 时先保留本地改动，人工合并后重新运行 `--check`。
 
 真实项目参与跨版本升级验证的资格、证据字段和隐私边界见[真实项目升级验证](UPGRADE-VALIDATION.md)。

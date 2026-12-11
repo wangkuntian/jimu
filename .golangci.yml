@@ -5,7 +5,7 @@ version: "2"
 
 run:
   timeout: 5m
-  go: "1.27.4"
+  go: "1.27.5"
   modules-download-mode: readonly
 
 linters:
@@ -44,9 +44,6 @@ linters:
           - errcheck
           - bodyclose
           - noctx
-      - path: tools/generator/
-        linters:
-          - unused
       # 既有代码缺少 package comment，P1 统一补充
       - linters:
           - staticcheck

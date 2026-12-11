@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
 
 jobs:
   verify:
@@ -85,7 +85,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
-            -ldflags "-X main.version=${GITHUB_REF_NAME} -X jimu.BundleVersion=${GITHUB_REF_NAME} -X jimu.BundleCommit=${GITHUB_SHA} -X jimu.BundleDirty=false -X jimu.ContractVersion=v0.1" \
+            -ldflags "-X main.version=${GITHUB_REF_NAME} -X jimu.BundleVersion=${GITHUB_REF_NAME} -X jimu.BundleCommit=${GITHUB_SHA} -X jimu.BundleDirty=false -X jimu.ContractVersion=v0.1 -X jimu/internal/profiles.Version=${GITHUB_REF_NAME}" \
             -o "dist/jimu-${GOOS}-${GOARCH}" ./cmd/jimu
 
       - name: "📤 Upload jimu-${{ matrix.goos }}-${{ matrix.goarch }}"

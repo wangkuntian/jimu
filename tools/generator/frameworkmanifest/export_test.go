@@ -227,7 +227,7 @@ func TestExportForAddPreservesRequestedAndAutoAdded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := ExportForAdd(root, previous, "notification", "", false, nil)
+	next, err := ExportForAdd(root, previous, []string{"notification"}, "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

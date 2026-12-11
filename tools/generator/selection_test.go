@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -107,21 +106,6 @@ func TestGeneratedServerSurvivesProtobufDescriptor(t *testing.T) {
 	assert.NotContains(t, got, "slice bounds out of range")
 	assert.NotContains(t, got, "panic:")
 	assert.Contains(t, got, "database", "应当走到连库阶段（说明启动初始化没有崩）")
-}
-
-// failedTestNames 从 `go test` 输出里提取 `--- FAIL: <name>` 的测试名。
-func failedTestNames(output string) []string {
-	var names []string
-	for _, line := range strings.Split(output, "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "--- FAIL: ")
-		if !ok {
-			continue
-		}
-		name, _, _ := strings.Cut(rest, " ")
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
 }
 
 // TestGeneratedProjectTestTreeIsGreen 保留形态与代表性 `--with` 选区的生成项目 `go test ./...`：
@@ -228,55 +212,6 @@ func TestFullProfileKeepsCompositionDependentTests(t *testing.T) {
 	}
 }
 
-// TestPruneUnsatisfiableTestsDropsCompositionDependentTests 组成依赖单独一条：import 解析得到
-// （生成树里就有 `internal/capabilities/catalog`），但测试把「框架全量组成」当期望值 —— 生成项目的
-// catalog 只是本项目子集时这类测试必须逐文件丢掉，否则在裁剪项目里运行期红；而当选择覆盖框架全量
-// catalog（catalogComplete=true，如 `--profile=full`）时期望值成立，必须**保留**（P2.8 精化）。
-func TestPruneUnsatisfiableTestsDropsCompositionDependentTests(t *testing.T) {
-	dir := t.TempDir()
-	writeFileForTest(t, dir, "internal/capabilities/catalog/catalog.go", "package catalog\n")
-	writeFileForTest(t, dir, "internal/app/app.go", "package app\n")
-	writeFileForTest(t, dir, "internal/app/seed_test.go", `package app
-
-import (
-	"testing"
-
-	"example.com/proj/internal/capabilities/catalog"
-)
-
-func TestSeed(t *testing.T) { _ = catalog.All() }
-`)
-	writeFileForTest(t, dir, "internal/app/plain_test.go", `package app
-
-import "testing"
-
-func TestPlain(t *testing.T) {}
-`)
-
-	// catalogComplete=false：生成 catalog 只是框架全量的子集 → 组成依赖不可满足，逐文件丢掉
-	discarded, err := pruneUnsatisfiableTests(dir, "example.com/proj", nil, false)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"internal/app/seed_test.go"}, discarded)
-	assert.NoFileExists(t, filepath.Join(dir, "internal/app/seed_test.go"))
-	assert.FileExists(t, filepath.Join(dir, "internal/app/plain_test.go"))
-
-	// catalogComplete=true（选择覆盖全量，如 --profile=full）：同一份文件的期望值成立 → 保留
-	writeFileForTest(t, dir, "internal/app/seed_test.go", `package app
-
-import (
-	"testing"
-
-	"example.com/proj/internal/capabilities/catalog"
-)
-
-func TestSeed(t *testing.T) { _ = catalog.All() }
-`)
-	discarded, err = pruneUnsatisfiableTests(dir, "example.com/proj", nil, true)
-	require.NoError(t, err)
-	assert.Empty(t, discarded, "catalog 覆盖全量时组成依赖可满足，不该被裁")
-	assert.FileExists(t, filepath.Join(dir, "internal/app/seed_test.go"))
-}
-
 // TestGeneratedTestTreePruningDropsCrossCapabilityE2E 钉住裁剪口径在真实生成树上的效果：
 // internal/e2e 的测试全部依赖跨能力装配（admin_routes_parity_test.go 引用被裁文件里的
 // newTestAppWithDB），内核闭包裁剪后整个目录都不再进入 minimal 产物。
@@ -286,68 +221,6 @@ func TestGeneratedTestTreePruningDropsCrossCapabilityE2E(t *testing.T) {
 	require.NoError(t, err)
 	assert.NoDirExists(t, filepath.Join(dir, "internal", "e2e"),
 		"跨能力 e2e 测试包不属于 minimal 闭包")
-}
-
-// TestPruneUnsatisfiableTestsPerFileWithPackageFallback 用**人造树**把新口径的两条分支钉成单元
-// 级断言（不依赖任何具体能力选择）：
-//
-//	a/：keep_test.go 引用被裁文件 use_test.go 的顶层符号 helperX → 整个测试包回退丢弃；
-//	b/：drop_test.go 被裁、ok_test.go 不引用它 → 只丢 drop_test.go；
-//	c/：`package c`（被裁）与 `package c_test`（保留）是两个测试包，跨包同名不得触发回退。
-func TestPruneUnsatisfiableTestsPerFileWithPackageFallback(t *testing.T) {
-	dir := t.TempDir()
-	writeFileForTest(t, dir, "a/a.go", "package a\n")
-	writeFileForTest(t, dir, "a/use_test.go", `package a
-
-import _ "example.com/proj/internal/capabilities/ghost"
-
-func helperX() {}
-`)
-	writeFileForTest(t, dir, "a/keep_test.go", `package a
-
-import "testing"
-
-func TestKeep(t *testing.T) { helperX() }
-`)
-	writeFileForTest(t, dir, "b/b.go", "package b\n")
-	writeFileForTest(t, dir, "b/drop_test.go", `package b
-
-import _ "example.com/proj/internal/capabilities/ghost"
-
-func helperY() {}
-`)
-	writeFileForTest(t, dir, "b/ok_test.go", `package b
-
-import "testing"
-
-func TestOK(t *testing.T) {}
-`)
-	writeFileForTest(t, dir, "c/c.go", "package c\n")
-	writeFileForTest(t, dir, "c/drop_test.go", `package c
-
-import _ "example.com/proj/internal/capabilities/ghost"
-
-func helperZ() {}
-`)
-	writeFileForTest(t, dir, "c/keep_test.go", `package c_test
-
-import "testing"
-
-func TestKeep(t *testing.T) { helperZ() }
-`)
-
-	discarded, err := pruneUnsatisfiableTests(dir, "example.com/proj", nil, false)
-	require.NoError(t, err)
-	assert.Equal(t, []string{
-		"a/keep_test.go", // 包回退：引用了被裁文件里的 helperX
-		"a/use_test.go",
-		"b/drop_test.go", // 逐文件：ok_test.go 不引用它，保留
-		"c/drop_test.go", // 包回退不跨测试包（`package c` vs `package c_test`）
-	}, discarded)
-	assert.NoFileExists(t, filepath.Join(dir, "a", "keep_test.go"))
-	assert.NoFileExists(t, filepath.Join(dir, "a", "use_test.go"))
-	assert.FileExists(t, filepath.Join(dir, "b", "ok_test.go"))
-	assert.FileExists(t, filepath.Join(dir, "c", "keep_test.go"))
 }
 
 // sortedCopy 返回排序后的副本（校验 marker.files 已排序）。

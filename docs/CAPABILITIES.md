@@ -11,18 +11,20 @@ Jimu 交付的是**独立 Go 项目**，不是运行时插件系统。生成项�
 | `full` | `validated` | 完整能力集的起点 | 全部 24 个能力与完整驱动集 |
 
 预设是裁剪起点，生成后可用 `jimu capability add` 继续组合。`basic-api` 与 `auth-api` 已在 v0.10.0 退役。
+`add` 接受逗号分隔的批次并按同一份装配集校验一次，所以互相要求的组合必须写在同一批里：
+`jimu capability add user,access,auth`。
 
 预设的预算、兼容窗口和发布阻断规则见[模板契约 v0.1](templates/v1/README.md)；生成流程与 manifest 规则见[形态与项目生成](design/profiles-and-project-generation.md)。
 
 ## experimental 组合
 
-`jimu new --with=<cap>[:<driver>]` 和 `jimu capability add <name>` 可以组合框架已有能力。该模式标记为 `support: experimental`，不承诺任意组合的兼容性。
+`jimu new --with=<cap>[:<driver>]` 和 `jimu capability add <name>[,<name>...]` 可以组合框架已有能力。该模式标记为 `support: experimental`，不承诺任意组合的兼容性。
 
 | 领域 | 能力 |
 |---|---|
 | 身份与租户 | `user`、`access`、`auth`、`tenant`、`apikey`、`oauth`、`mfa`、`passkey` |
-| 数据与异步 | `queue`、`outbox`、`scheduler`、`dataops`、`search`、`cache` |
-| 安全与通信 | `encryption`、`captcha`、`uploadsec`、`notification`、`ws`、`grpc` |
+| 数据与异步 | `queue`、`outbox`、`dataops`、`search`、`cache` |
+| 安全与通信 | `encryption`、`breach`、`captcha`、`uploadsec`、`notification`、`ws`、`grpc` |
 | 运维与观测 | `audit`、`console`、`apidocs`、`storage` |
 
 驱动和资产会随能力选择、语言运行时服务和 profile 一起裁剪。具体实现以能力 `Descriptor`、`jimu check` 输出和生成项目 `.jimu/manifest.json` 为准。

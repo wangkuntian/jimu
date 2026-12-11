@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 
 	"jimu/internal/cli/actions"
 	"jimu/internal/cli/tui"
@@ -114,6 +116,9 @@ func printUpgradeApply(w io.Writer, result *generator.UpgradeApplyResult) {
 	_, _ = fmt.Fprintf(w, "  framework    %s -> %s\n",
 		frameworkLabel(result.Previous.Framework.Version, result.Previous.Framework.Commit),
 		frameworkLabel(result.Target.Framework.Version, result.Target.Framework.Commit))
+	if warning := crossMinorUpgradeWarning(result.Previous.Framework.Version, result.Target.Framework.Version); warning != "" {
+		_, _ = fmt.Fprintf(w, "  warning      %s\n", warning)
+	}
 	_, _ = fmt.Fprintf(w, "  changed      %d file(s)\n", len(result.Changed))
 	_, _ = fmt.Fprintf(w, "  manifest     %s\n", updatedLabel(result.ManifestUpdated))
 	_, _ = fmt.Fprintf(w, "  verified     %t\n", result.Verified)
@@ -136,6 +141,9 @@ func printUpgradeReport(w io.Writer, mode string, result *generator.UpgradeResul
 	_, _ = fmt.Fprintf(w, "  framework    %s -> %s\n",
 		frameworkLabel(result.Previous.Framework.Version, result.Previous.Framework.Commit),
 		frameworkLabel(result.Target.Framework.Version, result.Target.Framework.Commit))
+	if warning := crossMinorUpgradeWarning(result.Previous.Framework.Version, result.Target.Framework.Version); warning != "" {
+		_, _ = fmt.Fprintf(w, "  warning      %s\n", warning)
+	}
 	_, _ = fmt.Fprintf(w, "  selection    template=%s shape=%s support=%s\n",
 		selectionLabel(result.Target.Selection.Template),
 		result.Target.Selection.Shape,
@@ -171,6 +179,7 @@ type upgradeJSONReport struct {
 	Counts        map[string]int       `json:"counts"`
 	Entries       []upgradeplan.Entry  `json:"entries"`
 	NextActions   []string             `json:"next_actions"`
+	Warnings      []string             `json:"warnings,omitempty"`
 }
 
 type upgradeJSONFramework struct {
@@ -225,6 +234,9 @@ func printUpgradeJSON(w io.Writer, mode string, result *generator.UpgradeResult)
 			upgradeNextAction(result),
 		},
 	}
+	if warning := crossMinorUpgradeWarning(result.Previous.Framework.Version, result.Target.Framework.Version); warning != "" {
+		document.Warnings = []string{warning}
+	}
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(document); err != nil {
@@ -242,6 +254,36 @@ func upgradeNextAction(result *generator.UpgradeResult) string {
 	default:
 		return "no action required"
 	}
+}
+
+func crossMinorUpgradeWarning(from, to string) string {
+	fromMajor, fromMinor, ok := parseMinor(from)
+	if !ok {
+		return ""
+	}
+	toMajor, toMinor, ok := parseMinor(to)
+	if !ok {
+		return ""
+	}
+	if fromMajor == toMajor && fromMinor == toMinor {
+		return ""
+	}
+	return fmt.Sprintf("cross-minor upgrade is not supported before v1.0.0 (project %s -> %s); regenerate into a new directory and merge instead", from, to)
+}
+
+// parseMinor 只接受 vMAJOR.MINOR[.PATCH...]；dev、空值和其他形式不参与判定，避免误报。
+func parseMinor(version string) (string, string, bool) {
+	parts := strings.SplitN(strings.TrimPrefix(strings.TrimSpace(version), "v"), ".", 3)
+	if len(parts) < 2 {
+		return "", "", false
+	}
+	if _, err := strconv.Atoi(parts[0]); err != nil {
+		return "", "", false
+	}
+	if _, err := strconv.Atoi(parts[1]); err != nil {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
 }
 
 func frameworkLabel(version, commit string) string {

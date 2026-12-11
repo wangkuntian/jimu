@@ -22,7 +22,7 @@ type EmailSection struct {
 // SMSSection 短信通知配置段（字段与 YAML 键名同下沉前一致）。
 type SMSSection struct {
 	Enabled   bool   `mapstructure:"enabled"`    // 是否启用真实短信发送；false 时回退日志渠道
-	Provider  string `mapstructure:"provider"`   // 短信服务商：aliyun
+	Provider  string `mapstructure:"provider"`   // 短信服务商：aliyun、tencent
 	APIKey    string `mapstructure:"api_key"`    // AccessKey ID（敏感）
 	APISecret string `mapstructure:"api_secret"` // AccessKey Secret（敏感）
 	SignName  string `mapstructure:"sign_name"`  // 短信签名
