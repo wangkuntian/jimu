@@ -93,5 +93,5 @@ profile 通过 Go import 图决定哪些能力包和符号进入服务二进制�
 - 组合解析与诊断：[internal/capability/compose.go](../../internal/capability/compose.go)、[internal/capability/diagnostic.go](../../internal/capability/diagnostic.go)。生成项目只复制运行时 resolver（`resolve.go`）；`compose.go`/`diagnostic.go` 属于生成器与框架门禁，不进入产物。
 - 组合：[internal/capabilities/catalog](../../internal/capabilities/catalog)、[internal/profiles](../../internal/profiles)、[internal/assembly](../../internal/assembly)
 - 流程与生命周期：[internal/assembly.Run](../../internal/assembly/assembly.go)、[internal/app.Bootstrap](../../internal/app/bootstrap.go)、[internal/app.Application](../../internal/app/application.go)
-- 验证：`go test ./internal/capability/... ./tools/generator/...`、`make check-capabilities`、`make profiles-check`、`make compose-report-check`；已有项目用 `jimu check <dir>` 做只读组合诊断。
+- 验证：`go test ./internal/capability/... ./tools/generator/...`、`make check-capabilities`、`make profiles-check`；已有项目用 `jimu check <dir>` 做只读组合诊断。
 - 相关设计：[能力组合](capability-composition.md)、[身份与租户](identity-and-tenancy.md)、[配置与数据生命周期](configuration-and-data-lifecycle.md)、[形态与项目生成](profiles-and-project-generation.md)

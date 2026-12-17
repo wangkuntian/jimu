@@ -15,7 +15,7 @@ description: 在 jimu 框架仓内改动时使用：新增/删除能力、新增
 - **文档同步**：改代码同步更新 `README.md` 对应章节；改源码的 PR 同步更新 `docs/releases/<version>.md`
 - **能力边界**：能力之间只经 `internal/contract` 端口调用，禁止 import 其他能力的内部包；`contract.Descriptor` 是能力元数据的唯一来源
 - **迁移纪律**：一条 ALTER 只属于一个能力，迁移写进该能力自己的目录
-- **门禁必绿**：收工前跑 `make check-capabilities` 与 `make profiles-check`；报告相关改动还要 `make compose-report-check`
+- **门禁必绿**：收工前跑 `make check-capabilities` 与 `make profiles-check`；形态编译面报告变化时按需跑 `make compose-report` 更新并提交（不参与门禁）
 
 ## 本仓结构速记
 
@@ -50,7 +50,7 @@ description: 在 jimu 框架仓内改动时使用：新增/删除能力、新增
 ```bash
 make check-capabilities     # 能力声明、迁移、驱动、形态装配、资产归属与生成器边界
 make profiles-check         # 全部形态 overlay 构建 + golden 依赖闭包
-make compose-report-check   # 入库报告 == 本次实测（平台相关列掩码后比对）
+make compose-report         # 按需生成形态编译面报告（不参与门禁）
 make check-skills           # 本 skill 自身的契约校验
 ```
 

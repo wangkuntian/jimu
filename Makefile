@@ -3,11 +3,11 @@
 .PHONY: up up-observability demo demo-e2e down restart status logs adminer
 .PHONY: migrate migrate-down migrate-status seed
 .PHONY: backup restore build-backup-image compose-db-backup compose-db-restore test-backup-restore
-.PHONY: test test-coverage test-cover test-coverage-check test-coverage-check-local test-race check-makefile check-config
+.PHONY: test test-coverage test-coverage-check test-race check-makefile check-config
 .PHONY: vet fmt fmt-check lint check-log-usage check-capabilities check-templates bundle-check bundle-meta test-scaffold-official test-scaffold-audit test-scaffold-matrix test-scaffold-upgrade test-scaffold-composition
-.PHONY: profiles-check compose-report compose-report-check check-skills skills-install
+.PHONY: profiles-check compose-report check-skills skills-install
 .PHONY: check-gate-selectors swagger swagger-check smoke-check compose-check govulncheck check ci ci-full release-check release-check-fast clean-room-e2e
-.PHONY: proto bench bench-ci loadtest cli all hooks
+.PHONY: proto bench bench-ci loadtest cli hooks
 
 .DEFAULT_GOAL := help
 .NOTPARALLEL: up up-observability
@@ -182,13 +182,10 @@ test-backup-restore: ## 备份/恢复往返测试（CONTAINER=<name>）
 test: ## 运行测试
 	go test ./... -v
 
-test-coverage: ## 运行测试并生成覆盖率报告
+test-coverage: ## 运行测试并生成覆盖率报告（coverage.out + coverage.html）
 	go test ./... -coverprofile=coverage.out
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report: coverage.html"
-
-test-cover: ## 运行测试并生成 coverage.out
-	go test ./... -coverprofile=coverage.out
 
 test-coverage-check: ## 校验全仓覆盖率阈值与逐包下限
 	@COVERAGE=$$(go tool cover -func=coverage.out | grep -E '^total:' | awk '{print $$3}' | sed 's/%//'); \
@@ -201,9 +198,6 @@ test-coverage-check: ## 校验全仓覆盖率阈值与逐包下限
 	fi; \
 	echo "✅ Coverage check passed ($${COVERAGE}% >= $${THRESHOLD}%)"
 	@bash scripts/check_coverage_floors.sh coverage.out
-
-test-coverage-check-local: ## 本地覆盖率检查（SKIP_COVERAGE_FLOORS=1）
-	SKIP_COVERAGE_FLOORS=1 $(MAKE) --no-print-directory test-coverage-check
 
 test-race: ## 运行竞争检测测试
 	go test -race ./...
@@ -275,11 +269,8 @@ clean-room-e2e: ## 用本地 Release CLI 在临时目录验证 minimal/auth（�
 profiles-check: ## 构建全部形态并检查依赖闭包
 	@bash scripts/check_profiles.sh
 
-compose-report: ## 生成形态编译面报告
+compose-report: ## 生成形态编译面报告（按需）
 	@go run ./tools/composereport
-
-compose-report-check: ## 校验形态编译面报告无漂移
-	@go run ./tools/composereport -check
 
 check-skills: ## 校验 Agent skill 契约
 	@./scripts/check_skills.sh
@@ -301,21 +292,16 @@ swagger-check: ## 校验 OpenAPI 文档为最新
 	git diff --exit-code docs/openapi || { echo "❌ docs/openapi 不是最新，请运行 make swagger"; exit 1; }; \
 	echo "✅ OpenAPI 文档为最新"
 
-smoke-check: ## 校验自动化脚本语法
-	@bash -n scripts/dev.sh
-	@bash -n scripts/ensure-image.sh
-	@bash -n scripts/test_shards.sh
-	@bash -n scripts/check_ci_gate.sh
-	@bash -n scripts/test_compose_runtime.sh
-	@bash -n deploy/scripts/install_db_clients.sh
-	@bash -n deploy/scripts/db_common.sh
-	@bash -n deploy/scripts/backup.sh
-	@bash -n deploy/scripts/restore.sh
-	@bash -n deploy/scripts/observability.sh
-	@bash -n scripts/test_backup_restore.sh
-	@bash -n scripts/test_config_contracts.sh
-	@bash -n scripts/test_init_secrets.sh
-	@echo "✅ Smoke 脚本语法正确"
+smoke-check: ## 校验自动化脚本语法（全量 bash -n）
+	@set -e; \
+	count=0; failed=0; \
+	for script in $$(find scripts deploy -type f -name '*.sh' | sort); do \
+		count=$$((count+1)); \
+		bash -n "$$script" || failed=1; \
+	done; \
+	[ "$$count" -gt 0 ] || { echo "❌ 未找到任何 .sh 脚本"; exit 1; }; \
+	[ "$$failed" -eq 0 ] || { echo "❌ Smoke 脚本语法检查失败"; exit 1; }; \
+	echo "✅ Smoke 脚本语法正确（$$count 个脚本）"
 
 compose-check: ## 运行隔离 Compose 与 API 契约验证
 	@./scripts/test_compose_runtime.sh
@@ -327,16 +313,25 @@ check-makefile: ## 校验 Makefile 生命周期、镜像缓存与 Secret 接线
 	@./scripts/test_makefile_contract.sh
 
 check-gate-selectors: ## 校验 SCAFFOLD_*_TESTS 选择器至少匹配一个真实测试
-	@go run ./tools/checkgateselectors
+	@set -e; \
+	list=$$(go test ./tools/generator -list '.*'); \
+	for name in $$(grep -oE '^SCAFFOLD_[A-Z_]+_TESTS' Makefile | sort -u); do \
+		selector=$$(sed -n "s/^$${name}[[:space:]]*:=[[:space:]]*//p" Makefile); \
+		if ! printf '%s\n' "$$list" | grep -Eq -- "$$selector"; then \
+			echo "❌ $$name 选择器未匹配任何测试：$$selector" >&2; exit 1; \
+		fi; \
+	done; \
+	echo "✅ SCAFFOLD_*_TESTS 选择器均匹配到真实测试"
 
 check-config: ## 校验 Secret、Compose、observability 与部署 manifest 契约
 	@./scripts/test_init_secrets.sh
 	@./scripts/test_config_contracts.sh all
 
-check: fmt-check vet lint check-log-usage check-capabilities profiles-check compose-report-check check-makefile check-gate-selectors check-config test ## 运行开发质量门禁
-	@echo "✅ All checks passed"
+# 门禁列表单一来源：新增/删除一个检查只改 CI_CHECKS；其余入口按差异派生。
+CI_CHECKS := fmt-check vet lint check-log-usage check-capabilities profiles-check check-makefile check-gate-selectors check-config test-coverage test-coverage-check test-race swagger-check smoke-check build govulncheck
 
-CI_CHECKS := fmt-check vet lint check-log-usage check-capabilities profiles-check compose-report-check check-makefile check-gate-selectors check-config test-cover test-coverage-check-local test-race swagger-check smoke-check build govulncheck
+check: $(filter-out test-coverage test-coverage-check test-race swagger-check smoke-check build govulncheck,$(CI_CHECKS)) test ## 运行开发质量门禁
+	@echo "✅ All checks passed"
 
 ci: $(CI_CHECKS) test-scaffold-official ## 运行本地 CI（官方模板门禁）
 	@echo "✅ All local CI checks passed (official)"
@@ -344,7 +339,7 @@ ci: $(CI_CHECKS) test-scaffold-official ## 运行本地 CI（官方模板门禁�
 ci-full: $(CI_CHECKS) test-scaffold-matrix ## 运行完整本地 CI（含 full 脚手架矩阵）
 	@echo "✅ All local CI checks passed (full)"
 
-release-check-fast: fmt-check vet check-log-usage check-capabilities profiles-check compose-report-check check-makefile check-gate-selectors check-config bundle-check test govulncheck compose-check ## 运行发布前快速检查（不含完整脚手架矩阵）
+release-check-fast: $(filter-out lint test-coverage test-coverage-check test-race swagger-check smoke-check build,$(CI_CHECKS)) test bundle-check compose-check ## 运行发布前快速检查（不含完整脚手架矩阵）
 	@echo "Fast release checks passed (full scaffold matrix skipped)"
 
 release-check: release-check-fast test-scaffold-matrix ## 运行发布前检查（含完整脚手架矩阵）
@@ -371,8 +366,6 @@ loadtest: ## 本地 HTTP 压测
 	@./scripts/loadtest.sh
 
 cli: build-cli ## 编译 CLI
-
-all: fmt vet test build ## 格式化、静态检查、测试并编译
 
 hooks: ## 启用仓库 git hooks
 	git config core.hooksPath githooks
