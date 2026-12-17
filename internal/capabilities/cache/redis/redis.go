@@ -93,8 +93,8 @@ func (c *Cache) Delete(ctx context.Context, key string) error {
 func (c *Cache) DeletePattern(ctx context.Context, pattern string) error {
 	iter := c.client.Scan(ctx, 0, c.key(pattern), 0).Iterator()
 	var keys []string
-	for iter.Next(ctx) {
-		keys = append(keys, iter.Val())
+	for key := range iter.Vals(ctx) {
+		keys = append(keys, key)
 	}
 	if err := iter.Err(); err != nil {
 		return err
