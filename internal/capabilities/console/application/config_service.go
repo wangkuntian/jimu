@@ -28,8 +28,7 @@ func (s *AdminConfigService) GetAllConfig(ctx context.Context) (map[string]strin
 	pattern := s.configKey("*")
 	iter := s.redis.Scan(ctx, 0, pattern, 0).Iterator()
 	result := map[string]string{}
-	for iter.Next(ctx) {
-		key := iter.Val()
+	for key := range iter.Vals(ctx) {
 		val, err := s.redis.Get(ctx, key).Result()
 		if err == nil {
 			shortKey := strings.TrimPrefix(key, s.configKey("")) // strip "jimu:config:"
