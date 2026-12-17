@@ -5,7 +5,6 @@
 ## 前置条件
 
 - Go 版本满足 `go.mod` 声明。
-- Python 3.9 或更高版本。
 - 当前环境无需外部数据库或 Redis；默认实验只使用 `minimal`。
 - 在 Jimu checkout 中先生成开发用 bundle 并构建带目标版本戳的 CLI。`--from` 会校验 bundle 的 version/commit 与 CLI 注入值一致，两步必须使用同一个 `APP_VERSION`：
 
@@ -13,25 +12,6 @@
 make bundle-meta APP_VERSION=v0.13.1
 make build-cli APP_VERSION=v0.13.1
 ```
-
-## 采集
-
-```bash
-python3 scripts/experiment_v0_8_0.py \
-  --jimu bin/jimu-cli \
-  --framework-root . \
-  --runs 3 \
-  --version v0.8.0 \
-  --output docs/experiments/v0.8.0.json
-```
-
-脚本先执行内建检查：
-
-```bash
-python3 scripts/experiment_v0_8_0.py --self-test
-```
-
-少于三次运行会被拒绝。每次运行在独立临时目录中生成 `minimal`、构建并启动服务，等待管理端口 `/readyz` 返回成功，然后依次测量 `jimu check --json`、`jimu check --json --deep` 和 `jimu upgrade --check --json --diff`。
 
 ## 固定指标
 

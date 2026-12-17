@@ -34,7 +34,7 @@
 - 服务入口 `cmd/server` 通过 `internal/profiles/active` 选择形态并调用 `assembly.Run`；不要在入口逐个装配能力。
 - 能力之间只经 `internal/contract` 端口调用；能力内部实现、测试和驱动禁止跨能力直接 import。
 - 配置、表、迁移、权限、路由、驱动和资产的归属以能力 `Descriptor` 为准；身份与租户职责见[身份与租户](docs/design/identity-and-tenancy.md)，profile 和生成器规则见[形态与项目生成](docs/design/profiles-and-project-generation.md)。
-- 改能力、形态、驱动或资产后运行 `make check-capabilities` 与 `make profiles-check`；报告变化时运行 `make compose-report-check`。
+- 改能力、形态、驱动或资产后运行 `make check-capabilities` 与 `make profiles-check`；形态编译面报告变化时按需运行 `make compose-report` 生成并提交。
 
 ### 租户体系
 

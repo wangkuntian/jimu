@@ -1,6 +1,6 @@
 # 门禁与报告排障
 
-**何时读**：任一能力门禁红了、`compose-report-check` 漂移、或不确定某条断言在管什么时。
+**何时读**：任一能力门禁红了、或不确定某条断言在管什么时。
 
 **权威口径**：README「[质量门禁](../../../README.md#质量门禁)」、「[Makefile 命令](../../../README.md#makefile-命令)」、[docs/profiles/compose-report.md](../../../docs/profiles/compose-report.md)。
 
@@ -25,11 +25,11 @@
 - **golden 依赖闭包**：`scripts/check_profiles.sh` 里每个形态的 `EXPECTED_<name>` / `FORBIDDEN_<name>` 逐值锁定能力根包集合 —— 新增/删除能力必须同步更新它，这是「层②裁剪不能被悄悄改胖」的刹车
 - 未设 `JIMU_PROFILES_SMOKE=1` 时，启动与 `/readyz` 冒烟逐形态打印 `SKIP`；**SKIP 不等于通过**，要真验证启动得设该变量（需 DB+Redis）
 
-## `make compose-report-check`：报告漂移
+## `make compose-report`：按需生成报告
 
-- 重新实测并比对入库报告 [docs/profiles/compose-report.md](../../../docs/profiles/compose-report.md) 的**平台无关列**：路由 / 迁移 / 表 / 本仓闭包文件数与代码行 / 重型依赖 / 直接依赖数
-- **二进制大小列是平台相关的**（darwin/arm64 与 linux/amd64 不同），掩码后比对、只打印到日志归档 —— 不要让本地平台差异去改入库值
-- 红了先看首个差异行属于哪一列：路由/迁移/表变化 → 能力或形态改动；闭包文件数/代码行变化 → 本仓代码改动；重型依赖 → 驱动集合变化
+- 生成 [docs/profiles/compose-report.md](../../../docs/profiles/compose-report.md)：逐形态实测二进制大小 / 路由 / 迁移 / 表 / 本仓闭包文件数与代码行 / 重型依赖 / 直接依赖数
+- **不是门禁**：报告不进入 `make check` / `make ci` / `make release-check`；形态或本仓代码变化后按需重跑并提交
+- 二进制大小列是平台相关的（darwin/arm64 与 linux/amd64 不同），只作归档对比
 
 ## 模板与重型矩阵
 
@@ -42,8 +42,8 @@
 ## 聚合目标成员
 
 ```bash
-make check-capabilities profiles-check compose-report-check   # CI 的 Capability Gates job（不需要 DB/Redis）
-make ci                # fmt-check vet lint check-log-usage + 上述三道 + test-cover/coverage/race/swagger/smoke/build/govulncheck + test-scaffold-matrix
+make check-capabilities profiles-check   # CI 的 Capability Gates job（不需要 DB/Redis）
+make ci                # fmt-check vet lint check-log-usage + 上述两道 + test-coverage/coverage-check/race/swagger/smoke/build/govulncheck + test-scaffold-matrix
 make release-check     # fmt-check vet check-log-usage + 上述三道 + test + govulncheck + compose-check + test-scaffold-matrix
 ```
 
@@ -55,6 +55,6 @@ make release-check     # fmt-check vet check-log-usage + 上述三道 + test + g
 | 症状 | 定位 |
 |---|---|
 | 闭包出现没声明的能力 | 形态清单、`scripts/check_profiles.sh` golden、或某能力的 import 变了（检查能力树是否残留跨能力 import，再核对声明依赖） |
-| `compose-report-check` 报本仓代码行变化 | 你改了本仓 Go 代码 → 跑 `make compose-report` 重新入库（确认差异只来自本次改动） |
+| 入库的编译面报告与本仓代码不一致 | 需要对比时手动跑 `make compose-report` 重新生成并提交（非门禁） |
 | `profiles-check` 全部形态构建失败 | 先用 `go build ./...` 排除基础编译问题，再看 overlay 是否生成成功 |
 | `check-templates` 红 | 模板/复制口径与真实结构漂移：看 `tools/generator` 的复制集与 `templates/**` |

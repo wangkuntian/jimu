@@ -38,7 +38,6 @@ JIMU_PROFILES_SMOKE=1 make profiles-check     # 启动并轮询管理端 /readyz
 ```bash
 make check-capabilities        # ③④ 号断言管驱动
 make compose-report            # 看「重型依赖」列（aws-sdk-go-v2 / kafka-go / amqp091-go / excelize）
-make compose-report-check      # 报告入库后：实测与入库一致
 ```
 
 ## 常见红与定位
