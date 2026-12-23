@@ -34,6 +34,10 @@ func renderCLI(sourceRoot, destinationRoot, source, destination string, data any
 	if err != nil {
 		return err
 	}
+	seedEnabled, err := cliSeedFromData(data)
+	if err != nil {
+		return fmt.Errorf("render %s: %w", source, err)
+	}
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, source, strings.NewReader(string(content)), parser.ParseComments)
 	if err != nil {
@@ -56,7 +60,7 @@ func renderCLI(sourceRoot, destinationRoot, source, destination string, data any
 	lastFrameworkImport := 0
 	for _, spec := range file.Imports {
 		path := strings.Trim(spec.Path.Value, `"`)
-		if path == "jimu/tools/generator" || isCapabilityCLIImportPath(path) {
+		if path == "jimu/tools/generator" || isCapabilityCLIImportPath(path) || (!seedEnabled && path == "jimu/internal/platform/seeding") {
 			edits = append(edits, dropLines(lineOf(spec.Pos()), lineOf(spec.End())))
 			continue
 		}
@@ -65,6 +69,26 @@ func renderCLI(sourceRoot, destinationRoot, source, destination string, data any
 		}
 	}
 
+	if !seedEnabled {
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				value, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for _, name := range value.Names {
+					if name.Name == "seedCmd" {
+						edits = append(edits, dropLines(lineOf(decl.Pos()), lineOf(decl.End())))
+						break
+					}
+				}
+			}
+		}
+	}
 	insertAt := -1
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -73,7 +97,7 @@ func renderCLI(sourceRoot, destinationRoot, source, destination string, data any
 		}
 		insertAt = lineStart(lineOf(fn.Body.Rbrace))
 		for _, stmt := range fn.Body.List {
-			if !cliInitStmtDropped(stmt) {
+			if !cliInitStmtDropped(stmt) && (seedEnabled || !stmtReferencesAny(stmt, "seedCmd")) {
 				continue
 			}
 			from := lineOf(stmt.Pos())
@@ -117,6 +141,22 @@ func renderCLI(sourceRoot, destinationRoot, source, destination string, data any
 		return fmt.Errorf("write %s: %w", destination, err)
 	}
 	return nil
+}
+
+func cliSeedFromData(data any) (bool, error) {
+	value, ok := data.(map[string]any)
+	if !ok {
+		return true, nil
+	}
+	raw, ok := value["Seed"]
+	if !ok || raw == nil {
+		return true, nil
+	}
+	seed, ok := raw.(bool)
+	if !ok {
+		return false, fmt.Errorf("cli template data Seed must be a boolean")
+	}
+	return seed, nil
 }
 
 func cliImportsFromData(data any) ([]cliImport, error) {

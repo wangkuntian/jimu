@@ -86,6 +86,54 @@ func TestRenderCLIMainKeepsMigrationAndSeedCommands(t *testing.T) {
 	}
 }
 
+func TestServicesOnlyCLIOmitsSeedCommand(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "proj")
+	_, err := newProjectForTest(t, NewOptions{Dir: dir, Services: "db:mysql,redis", Module: "example.com/proj", NoTidy: true})
+	require.NoError(t, err)
+	content, err := os.ReadFile(filepath.Join(dir, "cmd/cli/main.go"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "internal/platform/seeding")
+	assert.NotContains(t, string(content), "var seedCmd")
+	assert.Contains(t, string(content), "var migrateCmd")
+
+	out, err := goListProjectDeps(dir, "./cmd/cli")
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "example.com/proj/internal/platform/seeding")
+	assert.NotContains(t, out, "github.com/casbin/casbin/v3")
+}
+
+func TestGeneratedProjectCLIDepsAreMetadataOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "proj")
+	_, err := newProjectForTest(t, NewOptions{Dir: dir, Template: "auth", Module: "example.com/proj", NoTidy: true})
+	require.NoError(t, err)
+
+	out, err := goListProjectDeps(dir, "./cmd/cli")
+	require.NoError(t, err, out)
+	deps := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		deps[strings.TrimSpace(line)] = true
+	}
+	for _, forbidden := range []string{
+		"example.com/proj/internal/assembly",
+		"example.com/proj/internal/contract",
+		"example.com/proj/internal/capabilities/auth",
+		"example.com/proj/internal/capabilities/user",
+		"example.com/proj/internal/capabilities/access",
+		"github.com/gin-gonic/gin",
+		"go.mongodb.org/mongo-driver/v2/bson",
+	} {
+		if deps[forbidden] {
+			t.Errorf("generated CLI must not link runtime dependency %s", forbidden)
+		}
+	}
+	if !deps["example.com/proj/internal/capabilities/catalog"] {
+		t.Errorf("generated CLI should use the trimmed metadata catalog")
+	}
+	if !deps["example.com/proj/internal/contract/metadata"] {
+		t.Errorf("generated CLI should use metadata-only contract")
+	}
+}
+
 func TestRenderCLIMainOmitsNoopDatabaseCommands(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
 	_, err := newProjectForTest(t, NewOptions{Dir: dir, Template: "minimal", Module: "example.com/proj", NoTidy: true})

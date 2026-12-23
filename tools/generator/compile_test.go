@@ -72,11 +72,9 @@ type Descriptor struct {
 `)
 	writeFileForTest(t, root, "internal/assembly/context.go", `package assembly
 
-import "gorm.io/gorm"
-
 type Context struct{}
 
-func (*Context) DB() *gorm.DB { return nil }
+func (*Context) DB() any { return nil }
 `)
 	writeFileForTest(t, root, "internal/shared/errors/errors.go", `package errors
 
