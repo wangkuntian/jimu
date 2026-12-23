@@ -13,9 +13,9 @@ import (
 	"jimu/internal/buildinfo"
 	"jimu/internal/capability"
 	capmeta "jimu/internal/capmeta"
-	"jimu/internal/catalogmeta"
-	"jimu/internal/contract/metadata"
-	"jimu/internal/profiles/meta"
+	catalog "jimu/internal/catalogmeta"
+	contract "jimu/internal/contract/metadata"
+	profilemeta "jimu/internal/profiles/meta"
 	"jimu/tools/generator/manifest"
 )
 

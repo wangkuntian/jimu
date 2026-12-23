@@ -194,7 +194,7 @@ jimu upgrade <dir>                                 # 显式升级事务
 | 生成文件 | 280 | 420 | 839 |
 | 直接依赖 | 32 | 44 | 67 |
 | `cmd/server` Go 闭包文件 | 87 | 179 | 394 |
-| Go 闭包代码行 | 9,700 | 17,800 | 40,704 |
+| Go 闭包代码行 | 9,700 | 17,800 | 40,713 |
 | `cmd/cli` Go 闭包文件 | 3 | 35 | 53 |
 | CLI 闭包代码行 | 913 | 4,471 | 5,614 |
 | 外部服务 | 0 | 2（MySQL、Redis） | 5（MySQL、Redis、Kafka、RabbitMQ、S3） |
@@ -206,7 +206,7 @@ jimu upgrade <dir>                                 # 显式升级事务
 
 生成文件数包含 `.jimu/manifest.json`；依赖与闭包按生成项目的 `go list` / `go/packages` 口径统计。内核路由（`/livez`、`/readyz`、`/api/v1/ping`）不计入 `report.routes`，该字段只统计能力注册的业务路由。
 
-预算修订记录（v0.14.0 实测）：迁移内容改用各能力 `migrations` 子包的 `//go:embed` 后，`full` 生成文件 839/839、server 闭包 394/394、40,704 行、CLI 闭包 53 文件/5,614 行；`auth` 生成文件 381/420、server 闭包 169/179、CLI 闭包 35/4,471；`minimal` 生成文件 85/280、server 闭包 44/87、CLI 闭包 3/913，外部服务均未放宽。上述修订来自 `TestPresetBudgets` 对三份生成树的实测，按本契约同步修改 `budgets.json` 与本表；其余指标维持原值。
+预算修订记录（v0.14.0 实测）：迁移内容改用各能力 `migrations` 子包的 `//go:embed` 后，`full` 生成文件 839/839、server 闭包 394/394、40,713 行、CLI 闭包 53 文件/5,614 行；`auth` 生成文件 381/420、server 闭包 169/179、CLI 闭包 35/4,471；`minimal` 生成文件 85/280、server 闭包 44/87、CLI 闭包 3/913，外部服务均未放宽。上述修订来自 `TestPresetBudgets` 对三份生成树的实测，按本契约同步修改 `budgets.json` 与本表；其余指标维持原值。
 
 v0.5.1 起 `Scaffold Gate` 分为 official 与 full 两档：official 是 `release/*` 和 `dependabot/*` → `master` PR 的必需检查，跑 auth 空库 E2E、services-only 种子跳过启动回归与 minimal/auth 生成产物审计；full 只在 `workflow_dispatch` 或夜间定时运行，覆盖全部 `--with`、内部 profile 和重型生成器用例。这样普通 PR 不必等待全矩阵，同时保留夜间/发布前的完整回归。
 

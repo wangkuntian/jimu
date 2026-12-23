@@ -6,7 +6,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"jimu/internal/app"
+	"jimu/internal/assembly"
 	domain "jimu/internal/capabilities/apikey/domain"
+	"jimu/internal/config"
 	"jimu/internal/contract"
 	"jimu/internal/platform/tenant"
 
@@ -113,4 +116,20 @@ func TestModuleProtectedHTTPMiddlewareYieldsToAuth(t *testing.T) {
 	chain, err := New(newAPIKeyModuleDB(t)).ProtectedHTTPMiddleware()
 	require.NoError(t, err)
 	assert.Empty(t, chain)
+}
+
+func TestWireRegistersModuleWithoutAuthPort(t *testing.T) {
+	a := assembly.Assembly{
+		Name:         "apikey-wire-test",
+		Capabilities: []assembly.Capability{{Descriptor: Descriptor, Wire: Wire}},
+	}
+	_, modules, err := assembly.WireFor(&app.Container{Config: &config.Config{}}, nil, nil, a, []contract.Descriptor{Descriptor})
+	require.NoError(t, err)
+	require.Len(t, modules, 1)
+	m, ok := modules[0].(*Module)
+	require.True(t, ok)
+	require.Equal(t, "apikey", m.Name())
+	chain, err := m.ProtectedHTTPMiddleware()
+	require.NoError(t, err)
+	require.Len(t, chain, 2)
 }

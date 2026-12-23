@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"jimu/internal/contract/metadata"
+	contract "jimu/internal/contract/metadata"
 )
 
 // ComposeRequest 是一次组合解析的输入。

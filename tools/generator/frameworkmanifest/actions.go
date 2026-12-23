@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"jimu/internal/catalogmeta"
+	catalog "jimu/internal/catalogmeta"
 	"jimu/internal/config"
-	"jimu/internal/contract/metadata"
+	contract "jimu/internal/contract/metadata"
 	"jimu/tools/generator/manifest"
 	"jimu/tools/internal/cataloggen"
 

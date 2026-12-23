@@ -3,7 +3,7 @@ package profileoverlay
 import (
 	"slices"
 
-	"jimu/internal/contract/metadata"
+	contract "jimu/internal/contract/metadata"
 	"jimu/internal/profiles/registry"
 )
 

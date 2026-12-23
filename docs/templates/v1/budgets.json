@@ -60,7 +60,7 @@
         "generated_files": 839,
         "direct_dependencies": 67,
         "go_closure_files": 394,
-        "go_closure_lines": 40704,
+        "go_closure_lines": 40713,
         "cli_closure_files": 53,
         "cli_closure_lines": 5614,
         "external_services": 5,

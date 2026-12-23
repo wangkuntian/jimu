@@ -81,9 +81,8 @@ func ConnectWithRetry(cfg config.S3Config, log *logger.Logger) (*Client, error) 
 	})
 	if log != nil {
 		log.Infow("s3 client initialized",
-			"bucket", cfg.Bucket,
-			"endpoint", cfg.Endpoint,
-			"path_style", cfg.PathStyle,
+			"name", cfg.Bucket,
+			"addr", cfg.Endpoint,
 		)
 	}
 	return &Client{cfg: cfg, client: client, httpClient: httpClient}, nil

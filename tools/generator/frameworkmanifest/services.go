@@ -2,10 +2,9 @@ package frameworkmanifest
 
 import (
 	"fmt"
+	contract "jimu/internal/contract/metadata"
 	"sort"
 	"strings"
-
-	"jimu/internal/contract/metadata"
 )
 
 // ServiceSelection is the resolved base-service view of a request.

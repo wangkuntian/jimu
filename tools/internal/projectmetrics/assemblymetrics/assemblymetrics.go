@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"jimu/internal/assembly"
-	"jimu/internal/catalogmeta"
+	catalog "jimu/internal/catalogmeta"
 	contract "jimu/internal/contract"
 	"jimu/tools/internal/projectmetrics"
 

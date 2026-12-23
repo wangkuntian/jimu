@@ -61,8 +61,9 @@ COMPOSE_ENV = APP_ENV=$(ENV) JIMU_SECRETS_DIR=$(JIMU_SECRETS_DIR) JIMU_IMAGE=$(I
 
 SWAG := $(ROOT_GO) run -mod=mod github.com/swaggo/swag/cmd/swag
 # Upgrade fixtures are complete nested modules with their own response package;
-# keep swag from resolving duplicate package names outside the framework module.
-SWAG_EXCLUDE ?= tools/generator/testdata
+# keep swag from resolving duplicate package names outside the framework module
+# (tools test fixtures and the metadata-only contract package share base names).
+SWAG_EXCLUDE ?= tools/generator/testdata,internal/contract/metadata
 LINT_VERSION ?= v2.15.0
 GOVULNCHECK_VERSION ?= v1.8.0
 

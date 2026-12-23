@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"jimu/internal/contract/metadata"
+	contract "jimu/internal/contract/metadata"
 	"jimu/tools/generator/manifest"
 	"jimu/tools/internal/assetmeta"
 )

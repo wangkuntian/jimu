@@ -21,7 +21,7 @@ import (
 	"os"
 	"strings"
 
-	"jimu/internal/profiles/meta"
+	profilemeta "jimu/internal/profiles/meta"
 	"jimu/tools/internal/profileoverlay"
 )
 

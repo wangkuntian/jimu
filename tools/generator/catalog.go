@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"jimu/internal/catalogmeta"
+	catalog "jimu/internal/catalogmeta"
 	"jimu/tools/internal/cataloggen"
 )
 

@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"jimu/internal/contract/metadata"
+	contract "jimu/internal/contract/metadata"
 	"jimu/internal/platform/authz/enforcer"
 	"jimu/internal/shared/errors"
 	"jimu/internal/shared/response"

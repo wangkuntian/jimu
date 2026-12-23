@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"jimu/tools/generator"
-	"jimu/tools/internal/templatebundle"
+	jimuassets "jimu/tools/internal/templatebundle"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

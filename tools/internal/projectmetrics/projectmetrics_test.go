@@ -7,9 +7,10 @@ import (
 	"testing"
 	"testing/fstest"
 
+	contract "jimu/internal/contract/metadata"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	contract "jimu/internal/contract/metadata"
 )
 
 // 本文件是本仓「编译面度量」原语的单测（P2.7 从 tools/composereport/main_test.go 原样搬来，

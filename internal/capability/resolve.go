@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"jimu/internal/contract/metadata"
+	contract "jimu/internal/contract/metadata"
 )
 
 // Degradation 描述一个能力**声明**的可选依赖（SoftRequires）不在已解析启用集里。

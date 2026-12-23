@@ -1,6 +1,6 @@
 package capability
 
-import "jimu/internal/contract/metadata"
+import contract "jimu/internal/contract/metadata"
 
 // 以下别名让生成器核心包只 import internal/capability，而不直接 import
 // internal/contract；组合事实的类型仍由 contract 定义，避免出现第二份描述。

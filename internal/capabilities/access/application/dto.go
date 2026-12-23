@@ -8,6 +8,16 @@ import (
 	"jimu/internal/contract"
 )
 
+// RoleScope is the API role scope value shared by role responses.
+type RoleScope string // @name contract.RoleScope
+
+const (
+	// RoleScopePlatform is the platform role scope.
+	RoleScopePlatform RoleScope = "platform"
+	// RoleScopeTenant is the tenant role scope.
+	RoleScopeTenant RoleScope = "tenant"
+)
+
 type CreateRoleRequest struct {
 	TenantID    string `json:"tenant_id"`
 	Name        string `json:"name" binding:"required"`
@@ -21,16 +31,16 @@ type UpdateRoleRequest struct {
 }
 
 type RoleResponse struct {
-	ID          string             `json:"id"`
-	Name        string             `json:"name"`
-	Description string             `json:"description"`
-	Code        string             `json:"code"`
-	Scope       contract.RoleScope `json:"scope"`
-	IsSystem    bool               `json:"is_system"`
-	Status      int8               `json:"status"`
-	TenantID    string             `json:"tenant_id"`
-	CreatedAt   time.Time          `json:"created_at"`
-	UpdatedAt   time.Time          `json:"updated_at"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Code        string    `json:"code"`
+	Scope       RoleScope `json:"scope"`
+	IsSystem    bool      `json:"is_system"`
+	Status      int8      `json:"status"`
+	TenantID    string    `json:"tenant_id"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type RolePageResponse struct {
@@ -68,7 +78,7 @@ func ToRoleResponse(role domain.Role) RoleResponse {
 		Name:        role.Name,
 		Description: role.Description,
 		Code:        role.Code,
-		Scope:       scope,
+		Scope:       RoleScope(scope),
 		IsSystem:    role.IsSystem,
 		Status:      role.Status,
 		TenantID:    strconv.FormatUint(role.TenantID, 10),
@@ -129,11 +139,11 @@ type PermissionListResponse struct {
 }
 
 type RoleOptionResponse struct {
-	ID       string             `json:"id"`
-	Code     string             `json:"code"`
-	Name     string             `json:"name"`
-	Scope    contract.RoleScope `json:"scope"`
-	IsSystem bool               `json:"is_system"`
+	ID       string    `json:"id"`
+	Code     string    `json:"code"`
+	Name     string    `json:"name"`
+	Scope    RoleScope `json:"scope"`
+	IsSystem bool      `json:"is_system"`
 }
 
 type RoleOptionListResponse struct {
@@ -152,7 +162,7 @@ func ToRoleOptionResponse(role domain.Role) RoleOptionResponse {
 		ID:       strconv.FormatUint(role.ID, 10),
 		Code:     role.Code,
 		Name:     role.Name,
-		Scope:    scope,
+		Scope:    RoleScope(scope),
 		IsSystem: role.IsSystem,
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"jimu/internal/contract/metadata"
+	contract "jimu/internal/contract/metadata"
 	"jimu/tools/internal/assetmeta"
 )
 

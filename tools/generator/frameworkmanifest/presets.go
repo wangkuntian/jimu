@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"jimu/internal/profiles/meta"
+	profilemeta "jimu/internal/profiles/meta"
 )
 
 // Preset 是 jimu new 的一个官方起点：能力集 + 驱动集 + 支持级别。

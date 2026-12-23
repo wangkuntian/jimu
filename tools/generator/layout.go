@@ -12,10 +12,10 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"jimu/internal/capability"
-	"jimu/internal/catalogmeta"
+	catalog "jimu/internal/catalogmeta"
 	"jimu/internal/config"
-	"jimu/internal/contract/metadata"
-	"jimu/internal/profiles/meta"
+	contract "jimu/internal/contract/metadata"
+	profilemeta "jimu/internal/profiles/meta"
 )
 
 // CapabilitySet 是一次生成的全部选择结果，是「复制什么」的唯一输入。

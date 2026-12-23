@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"jimu/internal/catalogmeta"
+	catalog "jimu/internal/catalogmeta"
 	contract "jimu/internal/contract/metadata"
 	"jimu/internal/profiles/activemeta"
 )

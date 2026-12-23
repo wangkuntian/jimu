@@ -567,6 +567,54 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+      kafka:
+        image: apache/kafka:4.1.0
+        env:
+          KAFKA_NODE_ID: 1
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://host.docker.internal:9092
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+          KAFKA_LOG_DIRS: /var/lib/kafka/data
+        ports:
+          - 9092:9092
+        options: >-
+          --add-host=host.docker.internal:host-gateway
+          --health-cmd="/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      rabbitmq:
+        image: rabbitmq:4.1.0-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: guest
+          RABBITMQ_DEFAULT_PASS: guest
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd="rabbitmq-diagnostics -q ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      s3:
+        image: rustfs/rustfs:1.1.0
+        env:
+          RUSTFS_ACCESS_KEY: minioadmin
+          RUSTFS_SECRET_KEY: minioadmin
+          RUSTFS_VOLUMES: /data
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd="curl -fsS http://localhost:9000/health || exit 1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v7
       - name: "📥 Download image artifact"
@@ -576,6 +624,17 @@ jobs:
           path: .
       - name: "📦 Load Docker image"
         run: docker load -i jimu-image.tar
+      - name: "🪣 Create S3 bucket"
+        run: |
+          docker run --rm --network host \
+            -e RCLONE_CONFIG_S3_TYPE=s3 \
+            -e RCLONE_CONFIG_S3_PROVIDER=Other \
+            -e RCLONE_CONFIG_S3_ACCESS_KEY_ID=minioadmin \
+            -e RCLONE_CONFIG_S3_SECRET_ACCESS_KEY=minioadmin \
+            -e RCLONE_CONFIG_S3_ENDPOINT=http://127.0.0.1:9000 \
+            -e RCLONE_CONFIG_S3_FORCE_PATH_STYLE=true \
+            -e RCLONE_CONFIG_S3_REGION=us-east-1 \
+            rclone/rclone:1.76.1 --config=/dev/null mkdir s3:jimu
       - name: "🚀 Start container and verify health"
         run: |
           docker run -d --name jimu-smoke \
@@ -586,6 +645,14 @@ jobs:
             -e DB_USER=root -e DB_PASSWORD=root \
             -e DB_NAME=jimu_test \
             -e REDIS_ADDR=host.docker.internal:6379 \
+            -e KAFKA_BROKERS=host.docker.internal:9092 \
+            -e RABBITMQ_URL=amqp://guest:guest@host.docker.internal:5672/ \
+            -e S3_ENDPOINT=http://host.docker.internal:9000 \
+            -e S3_REGION=us-east-1 \
+            -e S3_BUCKET=jimu \
+            -e S3_ACCESS_KEY=minioadmin \
+            -e S3_SECRET_KEY=minioadmin \
+            -e S3_PATH_STYLE=true \
             -e MANAGEMENT_HOST=0.0.0.0 \
             -e JWT_SECRET=smoke-test-secret \
             jimu:${{ github.sha }}

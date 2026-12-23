@@ -58,7 +58,7 @@ func ConnectWithRetry(cfg config.KafkaConfig, log *logger.Logger) (*Client, erro
 		cancel()
 		if err == nil {
 			if log != nil {
-				log.Infow("kafka connected", "attempt", attempt, "brokers", strings.Join(cfg.Brokers, ","))
+				log.Infow("kafka connected", "attempt", attempt, "addr", strings.Join(cfg.Brokers, ","))
 			}
 			return client, nil
 		}
