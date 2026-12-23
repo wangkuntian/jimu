@@ -39,7 +39,7 @@ services:
       retries: 5
 
   kafka:
-    image: apache/kafka:4.1.0
+    image: apache/kafka:4.3.1
     restart: unless-stopped
     environment:
       KAFKA_NODE_ID: 1
@@ -65,7 +65,7 @@ services:
       retries: 5
 
   rabbitmq:
-    image: rabbitmq:4.1.0-management-alpine
+    image: rabbitmq:4.4.2-management-alpine
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: guest
