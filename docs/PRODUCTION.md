@@ -30,7 +30,7 @@
 1. 生成并检查项目：
 
 ```bash
-jimu new minimal-demo --profile=minimal
+jimu new minimal-demo --preset=minimal
 cd minimal-demo
 jimu check .
 jimu upgrade . --check
@@ -72,13 +72,13 @@ curl -fsSI https://api.example.com/livez
 
 ```bash
 export ADMIN_PASSWORD='<initial-admin-password>'
-jimu new auth-demo --profile=auth
+jimu new auth-demo --preset=auth
 cd auth-demo
 make migrate
 make seed
 ```
 
-2. 准备独立 MySQL 8.4 和 Redis 7；为 `DB_PASSWORD_FILE`、`REDIS_PASSWORD_FILE`、`JWT_SECRET_FILE` 创建 Secret，并确认文件权限只允许运行用户读取。预设不生成 Compose，连接信息通过 `DB_*` / `REDIS_*` 环境变量或 Secret 文件注入。
+2. 准备独立 MySQL 8.4 和 Redis 7；为 `DB_PASSWORD_FILE`、`REDIS_PASSWORD_FILE`、`JWT_SECRET_FILE` 创建 Secret，并确认文件权限只允许运行用户读取。预设默认生成 Compose（`--deploy=none` 可关闭本地编排），生产连接信息通过 `DB_*` / `REDIS_*` 环境变量或 Secret 文件注入。
 
 3. 构建镜像并先执行迁移：
 

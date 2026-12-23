@@ -28,7 +28,7 @@ Jimu 将后端按可组合的能力组织。能力需要独立声明依赖和资
 | profile | 声明进入某个服务构建的能力、驱动与装配顺序 | [`internal/profiles`](../../internal/profiles) |
 | `assembly` | 解析 profile 和运行配置，注入端口并启动应用 | [`internal/assembly`](../../internal/assembly) |
 
-能力根包导出静态 `Descriptor` 与 `Wire(*assembly.Context)`。能力有生命周期行为时，`Wire` 返回 `contract.Module`；只提供端口或迁移的能力可以返回 `nil`。描述字段由 [`contract.Descriptor`](../../internal/contract/capability.go) 定义，包括依赖、表所有权、迁移 schema 依赖、运行时外部服务、受保护中间件提供方式、配置段、权限点、路由挂载方式、迁移、驱动和非代码资产。
+能力根包导出静态 `Descriptor` 与 `Wire(*assembly.Context)`。能力有生命周期行为时，`Wire` 返回 `contract.Module`；只提供端口或迁移的能力可以返回 `nil`。描述字段由 [`contract.Descriptor`](../../internal/contract/capability.go) 定义，包括依赖、表所有权、迁移 schema 依赖、内核基础服务（`BaseServices`）、受保护中间件提供方式、配置段、权限点、路由挂载方式（含 `MountNone`）、迁移、驱动和非代码资产。
 
 ```mermaid
 flowchart LR
@@ -49,12 +49,12 @@ flowchart LR
 - 能力只能通过 `internal/contract` 中的端口协作。能力内部的实现、测试和驱动不得直接导入其他能力的内部包。
 - `catalog` 集中导入需要登记的能力根包；profile assembly 组合实际构建的一组能力。内核提供共享机制，不反向依赖具体能力。
 - `assembly` 按解析后的能力顺序调用 `Wire`，并在 `Context` 中提供端口注册与读取；端口消费者只能在提供方已注册后读取。
-- `Descriptor.Mount` 声明路由挂载方式，组合根不按能力名特判。
+- `Descriptor.Mount` 声明路由挂载方式，组合根不按能力名特判；无 HTTP 路由的能力声明 `MountNone`，不参与受保护中间件提供者要求，且不得实现 `RegisterHTTP`。
 - `Descriptor.ProtectedHTTPMiddleware` 显式声明受保护链的 primary/fallback 提供方式；存在 `MountProtected` 路由时必须恰好解析出一个有效提供者。注册时还会对照实现校验，阻止“声明了但没实现”或“实现了但没声明”的漂移。
-- `Descriptor.MigrationSchemaDeps` 声明迁移必须携带的其他能力 schema，`Descriptor.RuntimeServices` 声明启动所需外部服务；生成器据此在写目标目录前检查迁移闭包与配置段。
-- `Descriptor.Conflicts` 声明不能同时启用的能力；`Descriptor.Provides` / `Descriptor.Consumes` 声明 contract 端口的提供与消费关系（`Required` 表示该形态内缺失即非法）；`Descriptor.DriverSpecs` 为 `Drivers` 中的驱动补充驱动级运行时服务。`make check-capabilities` 校验未知/自引用/重复冲突、全仓重复提供方、每个形态内必需消费者缺失和非法驱动声明。
+- `Descriptor.MigrationSchemaDeps` 声明迁移必须携带的其他能力 schema，`Descriptor.BaseServices` 声明启动所需内核基础服务（`db`/`redis`/`kafka`/`rabbitmq`/`s3`）；生成器据此在写目标目录前检查迁移闭包与基础服务配置段，内核容器统一创建并关闭这些客户端。
+- `Descriptor.Conflicts` 声明不能同时启用的能力；`Descriptor.Provides` / `Descriptor.Consumes` 声明 contract 端口的提供与消费关系（`Required` 表示该形态内缺失即非法）；`Descriptor.DriverSpecs` 为 `Drivers` 中的驱动补充驱动级 `BaseServices`。`make check-capabilities` 校验未知/自引用/重复冲突、全仓重复提供方、每个形态内必需消费者缺失和非法驱动声明。
 - 组合状态用两个正交维度描述：`validity`（`valid|invalid`）表示结构是否合法，`support`（`certified|validated|experimental`）表示官方支持级别；合法性不隐含支持级别，反之亦然。固定 catalog 子集的解析顺序、诊断、持久化和各入口行为见[能力组合](capability-composition.md)。
-- 生成器把组合摘要持久化到 schema v3 manifest 的 `composition` 块，作为后续升级和诊断的事实来源；schema v2 只读加载并确定性补全该块，schema v1 继续 fail-closed。`jimu new`、`jimu check`、`jimu upgrade` 和 `jimu capability add` 都不得在诊断非空时写项目文件。
+- 生成器把组合摘要持久化到 schema v5 manifest 的 `composition` 与 `selection` 块（含显式 `services` 与有效 `base_services`），作为后续升级和诊断的事实来源；schema v2/v3/v4 只读加载并确定性转换为 v5，schema v1 继续 fail-closed。`jimu new`、`jimu check`、`jimu upgrade` 和 `jimu capability add` 都不得在诊断非空时写项目文件。
 
 ### 组合与运行时筛选
 
@@ -83,13 +83,13 @@ profile 通过 Go import 图决定哪些能力包和符号进入服务二进制�
 
 ## 约束与不变量
 
-配置段、权限点、迁移、迁移 schema 依赖、运行时服务、受保护中间件提供方式和装配集等能力事实都从描述符派生。改变描述符契约、依赖解析或组合规则时，应检查 catalog、profiles、assembly、生成器预检和对应门禁，并同步更新本文。清单、profile 成员和门禁输出保持为代码或工具派生数据，不在本文复写。
+配置段、权限点、迁移、迁移 schema 依赖、内核基础服务、受保护中间件提供方式和装配集等能力事实都从描述符派生。改变描述符契约、依赖解析或组合规则时，应检查 catalog、profiles、assembly、生成器预检和对应门禁，并同步更新本文。清单、profile 成员和门禁输出保持为代码或工具派生数据，不在本文复写。
 
 端口消费者必须位于提供方之后；缺失端口只能按该 contract 的软依赖语义降级，硬依赖则由解析阶段拒绝。能力实现不得直接 import 其他能力内部包，catalog 是集中声明能力的组合边界例外。受保护路由必须由声明的挂载类型注册，不能绕过统一保护链。
 
 ## 实现映射
 
-- 契约：[internal/contract](../../internal/contract) 与 [`contract.Descriptor`](../../internal/contract/capability.go)
+- 契约：运行时 [internal/contract](../../internal/contract)；纯元数据类型与系统角色在 [internal/contract/metadata](../../internal/contract/metadata/types.go)，不 import Gin。CLI、生成器与元数据目录经 [internal/capmeta](../../internal/capmeta/meta.go)（描述符、迁移内容、route 贡献与 profile 元数据）与 [internal/catalogmeta](../../internal/catalogmeta/catalog.go) 读取，不链接能力运行时实现。
 - 组合解析与诊断：[internal/capability/compose.go](../../internal/capability/compose.go)、[internal/capability/diagnostic.go](../../internal/capability/diagnostic.go)。生成项目只复制运行时 resolver（`resolve.go`）；`compose.go`/`diagnostic.go` 属于生成器与框架门禁，不进入产物。
 - 组合：[internal/capabilities/catalog](../../internal/capabilities/catalog)、[internal/profiles](../../internal/profiles)、[internal/assembly](../../internal/assembly)
 - 流程与生命周期：[internal/assembly.Run](../../internal/assembly/assembly.go)、[internal/app.Bootstrap](../../internal/app/bootstrap.go)、[internal/app.Application](../../internal/app/application.go)

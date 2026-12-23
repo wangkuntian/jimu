@@ -58,7 +58,7 @@ JIMU_PROFILES_SMOKE=1 make profiles-check     # 需 DB+Redis；逐形态启动�
 
 | 症状 | 定位 |
 |---|---|
-| 能力在 `catalog` 里但路由 404 | 该能力不在当前**形态清单**里（编译期就没进来）；用 `go run ./tools/profileoverlay -list` 与 `internal/profiles/<name>/assembly.go` 确认 |
+| 能力在 `catalog` 里但路由 404 | 该能力不在当前**形态清单**里（编译期就没进来）；用 `go -C tools run ./profileoverlay -list` 与 `internal/profiles/<name>/assembly.go` 确认 |
 | 管理端 `degraded` 列出某能力 | 它的 `SoftRequires` 目标没启用；要么补启用，要么接受降级行为 |
 | `degraded` 里的东西看起来明明装配了 | 声明层静态比对的已知多报（组合根尚未按启用集驱动装配） |
 | 启动报「多个受保护中间件提供者」 | 见上文单提供者规则：确认启用集里只有一个真实提供者 |
