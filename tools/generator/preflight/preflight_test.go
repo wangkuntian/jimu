@@ -10,6 +10,18 @@ import (
 	"jimu/tools/generator/manifest"
 )
 
+func TestPreflightMapsKafkaToKafkaSection(t *testing.T) {
+	require.Equal(t, "kafka", preflightSection(capability.BaseServiceKafka))
+	require.Equal(t, "s3", preflightSection(capability.BaseServiceS3))
+	require.Equal(t, "rabbitmq", preflightSection(capability.BaseServiceRabbitMQ))
+}
+
+func TestPreflightAcceptsLegacyMySQLValue(t *testing.T) {
+	require.Equal(t, capability.BaseServiceDatabase, parseRuntimeService("mysql"))
+	require.Equal(t, capability.BaseServiceDatabase, parseRuntimeService("db"))
+	require.Equal(t, capability.BaseServiceKafka, parseRuntimeService("kafka"))
+}
+
 func validDocument() manifest.Document {
 	return manifest.Document{
 		SchemaVersion: manifest.CurrentSchemaVersion,
@@ -32,7 +44,7 @@ func validDocument() manifest.Document {
 				MigrationOnly:           true,
 				Owns:                    []string{"tenants"},
 				Migrations:              []string{"internal/capabilities/tenant/migrations/mysql/005_tenants.sql"},
-				RuntimeServices:         []string{"mysql"},
+				BaseServices:            []string{"db"},
 				ProtectedHTTPMiddleware: "",
 				Mount:                   "protected",
 			},
@@ -40,7 +52,7 @@ func validDocument() manifest.Document {
 				Name:                    "user",
 				Owns:                    []string{"users"},
 				Migrations:              []string{"internal/capabilities/user/migrations/mysql/001_users.sql"},
-				RuntimeServices:         []string{"mysql", "redis"},
+				BaseServices:            []string{"db", "redis"},
 				ProtectedHTTPMiddleware: "",
 				Mount:                   "protected",
 			},
@@ -49,13 +61,13 @@ func validDocument() manifest.Document {
 				Owns:                    []string{"roles"},
 				Migrations:              []string{"internal/capabilities/access/migrations/mysql/001_roles.sql"},
 				MigrationSchemaDeps:     []string{"tenant"},
-				RuntimeServices:         []string{"mysql"},
+				BaseServices:            []string{"db"},
 				ProtectedHTTPMiddleware: "",
 				Mount:                   "protected",
 			},
 			{
 				Name:                    "auth",
-				RuntimeServices:         []string{"mysql", "redis"},
+				BaseServices:            []string{"db", "redis"},
 				ProtectedHTTPMiddleware: "primary",
 				Mount:                   "self-managed",
 			},
@@ -71,6 +83,49 @@ func TestValidateAcceptsConsistentSelection(t *testing.T) {
 	require.NoError(t, Validate(validDocument()))
 }
 
+func TestRouteLessCapabilitiesDoNotRequireMiddleware(t *testing.T) {
+	caps := []capability.Descriptor{
+		{Name: "cache", Mount: capability.MountNone},
+		{Name: "storage", Mount: capability.MountNone},
+	}
+	require.Empty(t, middlewareDiagnostics(caps, nil))
+}
+
+func TestProtectedCapabilityStillRequiresMiddleware(t *testing.T) {
+	caps := []capability.Descriptor{{Name: "user", Mount: capability.MountProtected}}
+	diagnostics := middlewareDiagnostics(caps, nil)
+	require.Len(t, diagnostics, 1)
+	require.Equal(t, capability.CodeMiddlewareProviderMissing, diagnostics[0].Code)
+}
+
+func TestValidateAllowsWithCacheRedisStorageLocal(t *testing.T) {
+	doc := manifest.Document{
+		SchemaVersion: manifest.CurrentSchemaVersion,
+		Selection: manifest.Selection{
+			Shape:        "app",
+			Capabilities: []string{"cache", "storage"},
+		},
+		Composition: &manifest.Composition{
+			ContractVersion: manifest.CompositionContractVersion,
+			Requested:       []string{"cache", "storage"},
+			Resolved:        []string{"cache", "storage"},
+			AutoAdded:       []string{},
+			Drivers:         map[string][]string{},
+			Validity:        manifest.CompositionValidityValid,
+			Support:         manifest.CompositionSupportExperimental,
+		},
+		Capabilities: []manifest.Capability{
+			{Name: "cache", Mount: "none", BaseServices: []string{"redis"}},
+			{Name: "storage", Mount: "none"},
+		},
+		Merges: []manifest.MergeAction{
+			{Destination: "configs/app.yaml", Sections: []string{"redis"}},
+			{Destination: "configs/app.prod.yaml", Sections: []string{"redis"}},
+		},
+	}
+	require.NoError(t, Validate(doc))
+}
+
 func TestValidateAcceptsFallbackProviderWhenPrimaryIsAbsent(t *testing.T) {
 	doc := validDocument()
 	doc.Selection.Capabilities = []string{"user", "apikey"}
@@ -79,7 +134,7 @@ func TestValidateAcceptsFallbackProviderWhenPrimaryIsAbsent(t *testing.T) {
 		Name:                    "apikey",
 		Owns:                    []string{"api_keys"},
 		Migrations:              []string{"internal/capabilities/apikey/migrations/mysql/001_api_keys.sql"},
-		RuntimeServices:         []string{"mysql"},
+		BaseServices:            []string{"db"},
 		ProtectedHTTPMiddleware: "fallback",
 		Mount:                   "protected",
 	})
@@ -150,17 +205,22 @@ func TestValidateRejectsRuntimeServiceWithoutConfiguration(t *testing.T) {
 
 	err := Validate(doc)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "mysql")
+	require.Contains(t, err.Error(), "base service")
 	require.Contains(t, err.Error(), "db")
+}
+
+func TestValidateAcceptsLegacyMySQLRuntimeServiceValue(t *testing.T) {
+	doc := validDocument()
+	require.NoError(t, Validate(doc))
 }
 
 func TestValidateRejectsUnknownRuntimeService(t *testing.T) {
 	doc := validDocument()
-	doc.Capabilities[3].RuntimeServices = []string{"postgres"}
+	doc.Capabilities[3].BaseServices = []string{"postgres"}
 
 	err := Validate(doc)
 	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "unknown runtime service"))
+	require.True(t, strings.Contains(err.Error(), "unknown base service"))
 }
 
 // TestDiagnoseCodeTable 覆盖生成前 preflight 负责的错误码；解析层的错误码由
@@ -211,7 +271,7 @@ func TestDiagnoseCodeTable(t *testing.T) {
 		{
 			name: "unknown runtime service",
 			edit: func(doc *manifest.Document) {
-				doc.Capabilities[3].RuntimeServices = []string{"postgres"}
+				doc.Capabilities[3].BaseServices = []string{"postgres"}
 			},
 			want: capability.CodeUnknownRuntimeService,
 		},

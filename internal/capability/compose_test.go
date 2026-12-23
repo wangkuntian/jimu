@@ -26,7 +26,7 @@ func composeFixture() []contract.Descriptor {
 			MigrationSchemaDeps: []string{"tenant"},
 			Owns:                []string{"users"},
 			Migrations:          migrationFS("migrations/mysql/001_users.sql"),
-			RuntimeServices:     []contract.RuntimeService{contract.RuntimeServiceMySQL},
+			BaseServices:        []contract.BaseService{contract.BaseServiceDatabase},
 			Provides:            []contract.ProvidedPort{{Name: "user.account"}},
 		},
 		{
@@ -36,37 +36,37 @@ func composeFixture() []contract.Descriptor {
 			MigrationSchemaDeps: []string{"tenant"},
 			Owns:                []string{"roles"},
 			Migrations:          migrationFS("migrations/mysql/001_roles.sql"),
-			RuntimeServices:     []contract.RuntimeService{contract.RuntimeServiceMySQL},
+			BaseServices:        []contract.BaseService{contract.BaseServiceDatabase},
 			Provides:            []contract.ProvidedPort{{Name: "access"}, {Name: "access.provisioning"}},
 			Consumes:            []contract.ConsumedPort{{Name: "user.account", Required: true}},
 		},
 		{
-			Name:            "tenant",
-			Requires:        []string{"user", "access"},
-			Mount:           contract.MountProtected,
-			Owns:            []string{"tenants"},
-			Migrations:      migrationFS("migrations/mysql/001_tenants.sql"),
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
+			Name:         "tenant",
+			Requires:     []string{"user", "access"},
+			Mount:        contract.MountProtected,
+			Owns:         []string{"tenants"},
+			Migrations:   migrationFS("migrations/mysql/001_tenants.sql"),
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
 		},
 		{
-			Name:            "auth",
-			Requires:        []string{"user", "access"},
-			Mount:           contract.MountSelfManaged,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL, contract.RuntimeServiceRedis},
-			Provides:        []contract.ProvidedPort{{Name: "auth"}},
-			Consumes:        []contract.ConsumedPort{{Name: "user.account", Required: true}},
+			Name:         "auth",
+			Requires:     []string{"user", "access"},
+			Mount:        contract.MountSelfManaged,
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase, contract.BaseServiceRedis},
+			Provides:     []contract.ProvidedPort{{Name: "auth"}},
+			Consumes:     []contract.ConsumedPort{{Name: "user.account", Required: true}},
 
 			ProtectedHTTPMiddleware: contract.ProtectedHTTPMiddlewarePrimary,
 		},
 		{
-			Name:            "queue",
-			Mount:           contract.MountProtected,
-			Drivers:         []string{"redis", "kafka"},
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-			Provides:        []contract.ProvidedPort{{Name: "outbox_mq"}},
+			Name:         "queue",
+			Mount:        contract.MountProtected,
+			Drivers:      []string{"redis", "kafka"},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+			Provides:     []contract.ProvidedPort{{Name: "outbox_mq"}},
 			DriverSpecs: []contract.DriverSpec{
-				{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
-				{Name: "kafka", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceKafka}},
+				{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
+				{Name: "kafka", BaseServices: []contract.BaseService{contract.BaseServiceKafka}},
 			},
 		},
 	}
@@ -88,7 +88,7 @@ func TestComposeResolvesClosureDriversCarriersAndServices(t *testing.T) {
 	assertStrings(t, "resolved", descriptorNames(result.Resolved), []string{"user", "access"})
 	assertStrings(t, "auto-added", result.AutoAdded, []string{"user"})
 	assertStrings(t, "migration carriers", result.MigrationCarriers, []string{"tenant"})
-	assertStrings(t, "runtime services", runtimeServiceStrings(result.RuntimeServices), []string{"mysql"})
+	assertStrings(t, "runtime services", runtimeServiceStrings(result.RuntimeServices), []string{"db"})
 
 	withQueue := Compose(composeFixture(), ComposeRequest{
 		Capabilities:   []string{"queue"},
@@ -100,7 +100,7 @@ func TestComposeResolvesClosureDriversCarriersAndServices(t *testing.T) {
 	if got := withQueue.Drivers["queue"]; len(got) != 1 || got[0] != "redis" {
 		t.Fatalf("queue drivers = %v, want [redis]", got)
 	}
-	assertStrings(t, "queue services", runtimeServiceStrings(withQueue.RuntimeServices), []string{"mysql", "redis"})
+	assertStrings(t, "queue services", runtimeServiceStrings(withQueue.RuntimeServices), []string{"db", "redis"})
 }
 
 func TestComposeDiagnosticsByCode(t *testing.T) {
@@ -343,7 +343,7 @@ func descriptorNames(values []contract.Descriptor) []string {
 	return out
 }
 
-func runtimeServiceStrings(values []contract.RuntimeService) []string {
+func runtimeServiceStrings(values []contract.BaseService) []string {
 	out := make([]string, 0, len(values))
 	for _, value := range values {
 		out = append(out, string(value))

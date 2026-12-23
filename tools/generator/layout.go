@@ -11,11 +11,11 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"jimu/internal/capabilities/catalog"
 	"jimu/internal/capability"
+	"jimu/internal/catalogmeta"
 	"jimu/internal/config"
-	"jimu/internal/contract"
-	"jimu/internal/profiles/registry"
+	"jimu/internal/contract/metadata"
+	"jimu/internal/profiles/meta"
 )
 
 // CapabilitySet 是一次生成的全部选择结果，是「复制什么」的唯一输入。
@@ -71,7 +71,7 @@ const frameworkModule = "jimu"
 
 // ParseCapabilitySet 解析 --profile / --with（互斥）+ --shape。
 //
-//	--profile=<name>：能力集 = registry.Lookup(name) 的清单（含 Ungated）；
+//	--profile=<name>：能力集 = profilemeta.Lookup(name) 的清单（含 Ungated）；
 //	                 驱动集 = 该清单 assembly.Capability.Drivers。
 //	--with=a,b[:drv]：能力集 = capability.Resolve(框架全量能力, names)（Requires 闭包 + 拓扑序；
 //	                 catalog 与 Ungated 能力都可选，Ungated 渲染时置 Ungated: true）；
@@ -112,7 +112,7 @@ func ParseCapabilitySet(profile, with, shape string) (CapabilitySet, error) {
 		byName[d.Name] = d
 	}
 	if profile != "" {
-		a, err := registry.Lookup(profile)
+		a, err := profilemeta.Lookup(profile)
 		if err != nil {
 			return CapabilitySet{}, err
 		}

@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"jimu/internal/contract"
+	"jimu/internal/contract/metadata"
 )
 
 func capabilityClosure(root string, declared []string, requires map[string][]string, known map[string]bool) (closure, roots []string, err error) {

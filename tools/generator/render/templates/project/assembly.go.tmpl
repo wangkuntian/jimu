@@ -2,8 +2,12 @@
 package {{.Shape}}
 
 import (
-	"jimu/internal/assembly"{{range .Capabilities}}
+	"jimu/internal/assembly"
+	"jimu/internal/business"{{range .Capabilities}}
 	{{.Alias}} "{{.Path}}"{{end}}
+{{- if .BaseServices}}
+	"jimu/internal/contract"
+{{- end}}
 	"jimu/internal/profiles"
 )
 
@@ -13,11 +17,21 @@ func Assembly() assembly.Assembly {
 	return assembly.Assembly{
 		Name:    "{{.Shape}}",
 		Version: profiles.Version,
+{{- if .BaseServices}}
+		BaseServices: []contract.BaseService{
+{{- range .BaseServices}}
+			contract.BaseService({{printf "%q" .}}),
+{{- end}}
+		},
+{{- end}}
 		Capabilities: []assembly.Capability{
 {{- range .Capabilities}}
 			{Descriptor: {{.Alias}}.Descriptor, Wire: {{.Alias}}.Wire{{if .Ungated}}, Ungated: true{{end}}{{if .HasDrivers}}, Drivers: []string{ {{- range $i, $d := .Drivers}}{{if $i}}, {{end}}{{printf "%q" $d}}{{end -}} }{{end}}},
 {{- end}}
 		},
+
+		Extension: business.Register,
+
 		Seed: profiles.StructuralSeed,
 	}
 }

@@ -196,7 +196,7 @@ func TestAssetsForRejectsUnknownCapability(t *testing.T) {
 
 // TestValuesSectionsPrunesUnselectedCapabilityKeys 是 T4 裁定 ⑫ 的接线验收：values.yaml 的
 // 键裁剪必须复用 T4 的 ValuesSections/RenderValuesYAML（不新增第二套实现），且实测
-// minimal 21 键（24 - audit - storage - cache）、full 24 键。
+// minimal 24 键（27 - audit - storage - cache）、full 27 键（含 kafka/rabbitmq/s3 基础服务配置）。
 func TestValuesSectionsPrunesUnselectedCapabilityKeys(t *testing.T) {
 	src := readRepoFile(t, "deploy/helm/values.yaml")
 
@@ -204,7 +204,7 @@ func TestValuesSectionsPrunesUnselectedCapabilityKeys(t *testing.T) {
 	require.NoError(t, err)
 	keep, err := ValuesSections(src, minimal)
 	require.NoError(t, err)
-	assert.Len(t, keep, 21)
+	assert.Len(t, keep, 24)
 	assert.Contains(t, keep, "auth") // 选中 → 与能力同名的键保留
 	assert.NotContains(t, keep, "audit")
 	assert.NotContains(t, keep, "storage")
@@ -221,7 +221,7 @@ func TestValuesSectionsPrunesUnselectedCapabilityKeys(t *testing.T) {
 	require.NoError(t, err)
 	fullKeys, err := ValuesSections(src, full)
 	require.NoError(t, err)
-	assert.Len(t, fullKeys, 24)
+	assert.Len(t, fullKeys, 27)
 	assert.Equal(t, keep, slices.DeleteFunc(slices.Clone(fullKeys), func(k string) bool { return k == "audit" || k == "storage" || k == "cache" }))
 }
 

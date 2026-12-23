@@ -216,6 +216,23 @@ func TestLoadProjectManifestRejectsMissingAndBadDigest(t *testing.T) {
 	}
 }
 
+func TestFilterUserOwnedRespectsPathBoundary(t *testing.T) {
+	slash := FilterUserOwned([]string{
+		"internal/business/business.go",
+		"internal/business/sub/helper.go",
+		"internal/business-other/main.go",
+		"internal/businesslike.go",
+	}, []string{"internal/business/"})
+	require.Equal(t, []string{"internal/business-other/main.go", "internal/businesslike.go"}, slash)
+
+	noSlash := FilterUserOwned([]string{
+		"internal/business",
+		"internal/business/a.go",
+		"internal/business-other/a.go",
+	}, []string{"internal/business"})
+	require.Equal(t, []string{"internal/business-other/a.go"}, noSlash)
+}
+
 func fixtureDocument(generated, config string) manifest.Document {
 	return manifest.Document{
 		SchemaVersion: manifest.CurrentSchemaVersion,

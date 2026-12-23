@@ -47,7 +47,13 @@ func TestDeploymentUsesGroupedPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"dockerfile: deploy/docker/Dockerfile", "./deploy/scripts"} {
+	for _, want := range []string{
+		"dockerfile: deploy/docker/Dockerfile", "./deploy/scripts",
+		"kafka:", "rabbitmq:", "s3:", "s3-bucket-init:",
+		"rustfs/rustfs:1.1.0", "rclone/rclone:1.76.1", "--config=/dev/null",
+		"KAFKA_BROKERS: kafka:9092", "RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/",
+		"S3_ENDPOINT: http://s3:9000",
+	} {
 		if !strings.Contains(string(compose), want) {
 			t.Errorf("deploy/compose/docker-compose.yml missing %q", want)
 		}

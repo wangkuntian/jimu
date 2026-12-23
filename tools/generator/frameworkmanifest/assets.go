@@ -5,23 +5,23 @@ import (
 	"slices"
 	"strings"
 
-	"jimu/internal/contract"
+	"jimu/internal/contract/metadata"
 	"jimu/tools/generator/manifest"
-	"jimu/tools/internal/profileassets"
+	"jimu/tools/internal/assetmeta"
 )
 
 func selectedAssets(selected selection) []string {
-	declared := profileassets.Declared()
+	declared := assetmeta.Declared()
 	paths := map[string]bool{}
 	for _, name := range selected.declared {
 		for _, value := range declared["cap:"+name] {
-			if canonical := profileassets.Canonical(value); canonical != "" {
+			if canonical := assetmeta.Canonical(value); canonical != "" {
 				paths[canonical] = true
 			}
 		}
 	}
 	add := func(value string) {
-		if canonical := profileassets.Canonical(value); canonical != "" {
+		if canonical := assetmeta.Canonical(value); canonical != "" {
 			paths[canonical] = true
 		}
 	}
@@ -65,6 +65,8 @@ func assetActions(_ string, selected selection) []manifest.AssetAction {
 			}
 			if !includeBackup(selected) {
 				exclude = append(exclude, "templates/backup-cronjob.yaml")
+			}
+			if !includeBackup(selected) && !includeRabbitMQ(selected) && !includeS3(selected) {
 				exclude = append(exclude, "templates/secret.yaml")
 			}
 		case "deploy/k8s":
@@ -74,6 +76,8 @@ func assetActions(_ string, selected selection) []manifest.AssetAction {
 			}
 			if !includeBackup(selected) {
 				exclude = append(exclude, "backup-cronjob.yaml")
+			}
+			if !includeBackup(selected) && !includeRabbitMQ(selected) && !includeS3(selected) {
 				exclude = append(exclude, "secret.yaml")
 			}
 		case "deploy/scripts":
@@ -114,11 +118,11 @@ func selectedAssetFiles(root string, selected selection) []string {
 			seen["deploy/compose/compose.observability.yml"] = true
 		}
 	}
-	roots := profileassets.AssetRoots()
+	roots := assetmeta.AssetRoots()
 	out := make([]string, 0, len(seen))
 	for path := range seen {
 		for _, root := range roots {
-			root = profileassets.Canonical(root)
+			root = assetmeta.Canonical(root)
 			if path == root || strings.HasPrefix(path, root+"/") {
 				out = append(out, path)
 				break
@@ -130,7 +134,7 @@ func selectedAssetFiles(root string, selected selection) []string {
 }
 
 func includeBackup(selected selection) bool {
-	return selectionRuntimeServices(selected)[contract.RuntimeServiceMySQL]
+	return selectionBaseServices(selected)[contract.BaseServiceDatabase]
 }
 
 // includeAuthSecrets 只在有认证类能力时生成认证 secret；0 能力项目没有消费者。

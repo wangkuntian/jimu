@@ -14,15 +14,6 @@ func Validate(doc Document) error {
 	return validateFor(doc, CurrentSchemaVersion)
 }
 
-// validateLegacy checks a read-only schema v2 manifest before it is upgraded.
-func validateLegacy(doc Document) error {
-	return validateFor(doc, LegacySchemaVersion)
-}
-
-func validatePrevious(doc Document) error {
-	return validateFor(doc, PreviousSchemaVersion)
-}
-
 func validateFor(doc Document, schemaVersion int) error {
 	if doc.SchemaVersion == 0 {
 		return fmt.Errorf("schema_version is required")
@@ -35,13 +26,13 @@ func validateFor(doc Document, schemaVersion int) error {
 			return fmt.Errorf("composition is not valid in schema v2")
 		}
 	}
-	if schemaVersion >= PreviousSchemaVersion && doc.Composition == nil {
+	if schemaVersion >= SchemaVersionV3 && doc.Composition == nil {
 		return fmt.Errorf("composition is required")
 	}
-	if schemaVersion == PreviousSchemaVersion && doc.Generation != nil {
+	if schemaVersion == SchemaVersionV3 && doc.Generation != nil {
 		return fmt.Errorf("generation is not valid in schema v3")
 	}
-	if schemaVersion >= CurrentSchemaVersion && doc.Generation == nil {
+	if schemaVersion >= SchemaVersionV4 && doc.Generation == nil {
 		return fmt.Errorf("generation is required")
 	}
 	if strings.TrimSpace(doc.Framework.Module) == "" {
@@ -58,19 +49,32 @@ func validateFor(doc Document, schemaVersion int) error {
 	if err := validateNames("selection.capabilities", doc.Selection.Capabilities); err != nil {
 		return err
 	}
-	if err := validateCapabilities(doc.Capabilities); err != nil {
+	if schemaVersion >= CurrentSchemaVersion {
+		if err := validateSelectionServices(doc.Selection.Services); err != nil {
+			return err
+		}
+		if err := validateUserOwned(doc.UserOwned); err != nil {
+			return err
+		}
+	}
+	if err := validateCapabilities(doc.Capabilities, schemaVersion); err != nil {
 		return err
 	}
-	if schemaVersion >= PreviousSchemaVersion {
-		if err := validateComposition(*doc.Composition); err != nil {
+	if schemaVersion >= SchemaVersionV3 {
+		if err := validateComposition(*doc.Composition, schemaVersion); err != nil {
 			return err
 		}
 		if !sameStringSet(doc.Composition.Resolved, doc.Selection.Capabilities) {
 			return fmt.Errorf("composition.resolved does not match selection.capabilities")
 		}
 	}
-	if schemaVersion >= CurrentSchemaVersion {
+	if schemaVersion >= SchemaVersionV4 {
 		if err := validateGeneration(*doc.Generation); err != nil {
+			return err
+		}
+	}
+	if schemaVersion >= CurrentSchemaVersion {
+		if err := validateBaseServices(doc); err != nil {
 			return err
 		}
 	}
@@ -200,14 +204,6 @@ func ValidateComplete(doc Document) error {
 	return validateCompleteFor(doc, CurrentSchemaVersion)
 }
 
-func validateCompleteLegacy(doc Document) error {
-	return validateCompleteFor(doc, LegacySchemaVersion)
-}
-
-func validateCompletePrevious(doc Document) error {
-	return validateCompleteFor(doc, PreviousSchemaVersion)
-}
-
 func validateCompleteFor(doc Document, schemaVersion int) error {
 	if err := validateFor(doc, schemaVersion); err != nil {
 		return err
@@ -220,6 +216,9 @@ func validateCompleteFor(doc Document, schemaVersion int) error {
 	}
 	if doc.Selection.Template != "" && strings.TrimSpace(doc.Selection.TemplateVersion) == "" {
 		return fmt.Errorf("selection.template_version is required for template %q", doc.Selection.Template)
+	}
+	if doc.Selection.Template == "" && doc.Selection.TemplateVersion != "" {
+		return fmt.Errorf("selection.template_version requires selection.template")
 	}
 	for _, file := range doc.GeneratedFiles {
 		if _, ok := doc.GeneratedFileSHA256[file]; !ok {
@@ -302,9 +301,13 @@ func validateSortedUnique(field string, values []string) error {
 	return nil
 }
 
-func validateComposition(composition Composition) error {
-	if composition.ContractVersion != CompositionContractVersion {
-		return fmt.Errorf("composition.contract_version %q is unsupported; want %q", composition.ContractVersion, CompositionContractVersion)
+func validateComposition(composition Composition, schemaVersion int) error {
+	wantContract := LegacyCompositionContractVersion
+	if schemaVersion >= CurrentSchemaVersion {
+		wantContract = CompositionContractVersion
+	}
+	if composition.ContractVersion != wantContract {
+		return fmt.Errorf("composition.contract_version %q is unsupported; want %q", composition.ContractVersion, wantContract)
 	}
 	for _, field := range []struct {
 		name   string
@@ -384,7 +387,7 @@ func sameStringSet(left, right []string) bool {
 	return true
 }
 
-func validateCapabilities(capabilities []Capability) error {
+func validateCapabilities(capabilities []Capability, schemaVersion int) error {
 	seen := map[string]bool{}
 	for i, capability := range capabilities {
 		if strings.TrimSpace(capability.Name) == "" {
@@ -399,11 +402,22 @@ func validateCapabilities(capabilities []Capability) error {
 			"soft_requires":         capability.SoftRequires,
 			"drivers":               capability.Drivers,
 			"migration_schema_deps": capability.MigrationSchemaDeps,
-			"runtime_services":      capability.RuntimeServices,
 		} {
 			if err := validateNames(fmt.Sprintf("capabilities[%d].%s", i, field), names); err != nil {
 				return err
 			}
+		}
+		if schemaVersion >= CurrentSchemaVersion {
+			if err := validateSortedUnique(fmt.Sprintf("capabilities[%d].base_services", i), capability.BaseServices); err != nil {
+				return err
+			}
+			for _, service := range capability.BaseServices {
+				if !allowedBaseService(service) {
+					return fmt.Errorf("capabilities[%d].base_services has unknown base service %q", i, service)
+				}
+			}
+		} else if err := validateNames(fmt.Sprintf("capabilities[%d].base_services", i), capability.BaseServices); err != nil {
+			return err
 		}
 		switch capability.ProtectedHTTPMiddleware {
 		case "", "primary", "fallback":
@@ -428,6 +442,105 @@ func validateCapabilities(capabilities []Capability) error {
 			if strings.TrimSpace(permission.Name) == "" && strings.TrimSpace(permission.Resource) == "" {
 				return fmt.Errorf("capabilities[%d].permissions[%d] must have name or resource", i, j)
 			}
+		}
+	}
+	return nil
+}
+
+func validateSelectionServices(values []string) error {
+	if err := validateSortedUnique("selection.services", values); err != nil {
+		return err
+	}
+	for _, spec := range values {
+		switch spec {
+		case "db:mysql", "db:postgres", "redis", "kafka", "rabbitmq", "s3":
+		default:
+			return fmt.Errorf("selection.services has unknown service spec %q", spec)
+		}
+	}
+	return nil
+}
+
+func validateUserOwned(values []string) error {
+	for i, value := range values {
+		field := fmt.Sprintf("user_owned[%d]", i)
+		if err := validateActionPath(field, value); err != nil {
+			return err
+		}
+		trimmed := strings.TrimSuffix(value, "/")
+		if trimmed == "" || trimmed == "." || path.Clean(trimmed) != trimmed {
+			return fmt.Errorf("%s must be a clean path prefix, got %q", field, value)
+		}
+	}
+	return nil
+}
+
+// IsUserOwned reports whether rel falls under one of the user-owned path
+// prefixes. Paths and prefixes are cleaned before the boundary-aware prefix
+// check, so "internal/business-other/x.go" never matches "internal/business/".
+func IsUserOwned(rel string, prefixes []string) bool {
+	if rel == "" || len(prefixes) == 0 {
+		return false
+	}
+	cleaned := path.Clean(rel)
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || path.IsAbs(cleaned) {
+		return false
+	}
+	for _, prefix := range prefixes {
+		cleanedPrefix := path.Clean(strings.TrimSpace(prefix))
+		if cleanedPrefix == "." || cleanedPrefix == ".." || strings.HasPrefix(cleanedPrefix, "../") || path.IsAbs(cleanedPrefix) {
+			continue
+		}
+		if cleaned == cleanedPrefix || strings.HasPrefix(cleaned, cleanedPrefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func allowedBaseService(service string) bool {
+	switch service {
+	case "db", "redis", "kafka", "rabbitmq", "s3":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateBaseServices(doc Document) error {
+	if err := validateSortedUnique("composition.base_services", doc.Composition.BaseServices); err != nil {
+		return err
+	}
+	for _, service := range doc.Composition.BaseServices {
+		if !allowedBaseService(service) {
+			return fmt.Errorf("composition.base_services has unknown base service %q", service)
+		}
+	}
+	derived := map[string]bool{}
+	for _, spec := range doc.Selection.Services {
+		kind := baseServiceKind(spec)
+		if kind == "" {
+			return fmt.Errorf("selection.services has unknown service spec %q", spec)
+		}
+		derived[kind] = true
+	}
+	for _, capability := range doc.Capabilities {
+		for _, service := range capability.BaseServices {
+			derived[service] = true
+		}
+	}
+	actual := make(map[string]bool, len(doc.Composition.BaseServices))
+	for _, service := range doc.Composition.BaseServices {
+		actual[service] = true
+	}
+	for service := range derived {
+		if !actual[service] {
+			return fmt.Errorf("composition.base_services is missing required base service %q", service)
+		}
+	}
+	for service := range actual {
+		if !derived[service] {
+			return fmt.Errorf("composition.base_services contains unexpected base service %q", service)
 		}
 	}
 	return nil

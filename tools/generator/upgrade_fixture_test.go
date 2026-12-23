@@ -64,6 +64,9 @@ func TestUpgradeFixtures(t *testing.T) {
 			t.Run("user-owned-preserved", func(t *testing.T) {
 				testUpgradeFixtureUserOwnedPreserved(t, fixture)
 			})
+			t.Run("business-seed-healed", func(t *testing.T) {
+				testUpgradeFixtureBusinessSeedHealed(t, fixture)
+			})
 			t.Run("user-deleted-conflict", func(t *testing.T) {
 				testUpgradeFixtureUserDeleted(t, fixture)
 			})
@@ -129,15 +132,41 @@ func testUpgradeFixtureUserOwnedPreserved(t *testing.T, fixture upgradeFixtureCa
 	owned := filepath.Join(dir, "docs", "OWNED.md")
 	require.NoError(t, os.MkdirAll(filepath.Dir(owned), 0o755))
 	require.NoError(t, os.WriteFile(owned, []byte("# user-owned file\n"), 0o644))
+	seed := filepath.Join(dir, "internal", "business", "business.go")
+	editedSeed := append(readFileForTest(t, seed), []byte("\n// user edit\n")...)
+	require.NoError(t, os.WriteFile(seed, editedSeed, 0o644))
+	jwt := filepath.Join(dir, "internal", "business", "jwt.go")
+	require.NoError(t, os.WriteFile(jwt, []byte("package business\n// custom\n"), 0o644))
 	stubUpgradeVerify(t, nil)
 
 	applied, err := ApplyUpgrade(UpgradeOptions{Dir: dir, From: FrameworkRoot()})
 	require.NoError(t, err, "project=%s scenario=user-owned-preserved", fixture.template)
 	assert.True(t, applied.ManifestUpdated)
 	assert.Equal(t, []byte("# user-owned file\n"), readFileForTest(t, owned))
+	assert.Equal(t, editedSeed, readFileForTest(t, seed))
+	assert.Equal(t, []byte("package business\n// custom\n"), readFileForTest(t, jwt))
 	loaded, err := workspace.LoadProjectManifest(dir)
 	require.NoError(t, err)
 	assert.NotContains(t, loaded.GeneratedFiles, "docs/OWNED.md")
+	assert.NotContains(t, loaded.GeneratedFiles, "internal/business/business.go")
+	assert.Contains(t, loaded.UserOwned, "internal/business/")
+}
+
+func testUpgradeFixtureBusinessSeedHealed(t *testing.T, fixture upgradeFixtureCase) {
+	dir := prepareUpgradeFixture(t, fixture, "business-seed-healed")
+	seed := filepath.Join(dir, "internal", "business", "business.go")
+	require.NoError(t, os.Remove(seed))
+	stubUpgradeVerify(t, nil)
+
+	applied, err := ApplyUpgrade(UpgradeOptions{Dir: dir, From: FrameworkRoot()})
+	require.NoError(t, err, "project=%s scenario=business-seed-healed", fixture.template)
+	assert.Contains(t, applied.Changed, "internal/business/business.go")
+	assert.FileExists(t, seed)
+	assert.Contains(t, string(readFileForTest(t, seed)), "func Register(")
+	loaded, err := workspace.LoadProjectManifest(dir)
+	require.NoError(t, err)
+	assert.NotContains(t, loaded.GeneratedFiles, "internal/business/business.go")
+	assert.Contains(t, loaded.UserOwned, "internal/business/")
 }
 
 func testUpgradeFixtureUserDeleted(t *testing.T, fixture upgradeFixtureCase) {

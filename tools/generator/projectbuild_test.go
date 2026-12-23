@@ -34,7 +34,7 @@ import (
 func newProjectForTest(t *testing.T, opts NewOptions) (*Result, error) {
 	t.Helper()
 	opts.NoSelfCheck = true
-	return NewProject(opts)
+	return newCachedProjectForTest(t, opts)
 }
 
 // heavyMatrixEnv 门控「真实生成 + 构建/测试」的重型矩阵：未设置时默认路径只跑轻量的生成/渲染/文件断言，

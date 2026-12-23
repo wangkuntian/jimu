@@ -23,10 +23,13 @@ import (
 type NewOptions struct {
 	Dir        string
 	Template   string
+	Preset     string
 	Profile    string
 	With       string
+	Services   string
 	Shape      string
 	Module     string
+	DB         string
 	DBDriver   string
 	Tests      string
 	Tools      string
@@ -57,6 +60,8 @@ type Result struct {
 	Resolved     []string
 	AutoAdded    []string
 	Services     []string
+	BaseServices []string
+	DBDialect    string
 	Migrations   []string
 	Capabilities []string
 	CopySet      []string
@@ -82,7 +87,9 @@ func NewProject(opts NewOptions) (*Result, error) {
 		return nil, err
 	}
 	doc, resolution, err := frameworkmanifest.ExportDetailed(frameworkmanifest.Request{
-		Root: root, Template: opts.Template, Profile: opts.Profile, With: opts.With, Shape: opts.Shape, Module: module,
+		Root: root, Template: opts.Template, Preset: opts.Preset, Profile: opts.Profile, With: opts.With,
+		Services: opts.Services, Shape: opts.Shape, Module: module,
+		DB:         opts.DB,
 		DBDriver:   opts.DBDriver,
 		Tests:      opts.Tests,
 		Tools:      opts.Tools,
@@ -131,7 +138,9 @@ func NewProject(opts NewOptions) (*Result, error) {
 		Requested:    slices.Clone(resolution.Requested),
 		Resolved:     slices.Clone(resolution.Resolved),
 		AutoAdded:    slices.Clone(resolution.AutoAdded),
-		Services:     slices.Clone(resolution.RuntimeServices),
+		Services:     slices.Clone(resolution.Services),
+		BaseServices: slices.Clone(resolution.BaseServices),
+		DBDialect:    resolution.DBDialect,
 		Migrations:   slices.Clone(resolution.Migrations),
 		Capabilities: slices.Clone(doc.Selection.Capabilities),
 		CopySet:      manifestCapabilityNames(doc), Drivers: flattenDrivers(doc.Selection.Drivers),

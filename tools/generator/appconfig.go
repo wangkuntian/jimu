@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"jimu/internal/capabilities/catalog"
+	"jimu/internal/catalogmeta"
 	"jimu/internal/config"
 )
 

@@ -10,11 +10,27 @@ import (
 	"jimu/tools/generator/manifest"
 )
 
-var runtimeServiceSection = map[string]string{
-	"mysql":    "db",
-	"redis":    "redis",
-	"kafka":    "queue",
-	"rabbitmq": "queue",
+// runtimeServiceSection 把基础服务映射到生成项目 configs/*.yaml 的顶层配置段。
+var runtimeServiceSection = map[capability.BaseService]string{
+	capability.BaseServiceDatabase: "db",
+	capability.BaseServiceRedis:    "redis",
+	capability.BaseServiceKafka:    "kafka",
+	capability.BaseServiceRabbitMQ: "rabbitmq",
+	capability.BaseServiceS3:       "s3",
+}
+
+func preflightSection(service capability.BaseService) string {
+	return runtimeServiceSection[service]
+}
+
+// parseRuntimeService 兼容 v4 manifest 的历史线值 "mysql" 与新的基础服务名 "db"。
+func parseRuntimeService(value string) capability.BaseService {
+	switch value {
+	case "mysql", "db":
+		return capability.BaseServiceDatabase
+	default:
+		return capability.BaseService(value)
+	}
 }
 
 // Validate rejects selections that cannot produce a self-consistent generated project.
@@ -71,7 +87,7 @@ func facts(doc manifest.Document, overlay []capability.Descriptor) ([]capability
 			Drivers:                 slices.Clone(fact.Drivers),
 			Owns:                    slices.Clone(fact.Owns),
 			MigrationSchemaDeps:     slices.Clone(fact.MigrationSchemaDeps),
-			RuntimeServices:         runtimeServices(fact.RuntimeServices),
+			BaseServices:            baseServices(fact.BaseServices),
 			ProtectedHTTPMiddleware: capability.ProtectedHTTPMiddlewareMode(fact.ProtectedHTTPMiddleware),
 		}
 		for _, section := range fact.Configs {
@@ -92,10 +108,10 @@ func facts(doc manifest.Document, overlay []capability.Descriptor) ([]capability
 	return descriptors, migrationFiles, carriers
 }
 
-func runtimeServices(values []string) []capability.RuntimeService {
-	out := make([]capability.RuntimeService, 0, len(values))
+func baseServices(values []string) []capability.BaseService {
+	out := make([]capability.BaseService, 0, len(values))
 	for _, value := range values {
-		out = append(out, capability.RuntimeService(value))
+		out = append(out, parseRuntimeService(value))
 	}
 	return out
 }
@@ -119,13 +135,13 @@ func runtimeServiceDiagnostics(result capability.ComposeResult, doc manifest.Doc
 		}
 	}
 	for _, service := range result.RuntimeServices {
-		section, known := runtimeServiceSection[string(service)]
+		section, known := runtimeServiceSection[service]
 		if !known {
 			diagnostics = append(diagnostics, capability.Diagnostic{
 				Phase:   capability.PhaseRuntimeConfig,
 				Code:    capability.CodeUnknownRuntimeService,
-				Path:    "capabilities.*.runtime_services",
-				Message: fmt.Sprintf("unknown runtime service %q", service),
+				Path:    "capabilities.*.base_services",
+				Message: fmt.Sprintf("unknown base service %q", service),
 				Fix:     "remove the service or declare it in the framework",
 			})
 			continue
@@ -142,7 +158,7 @@ func runtimeServiceDiagnostics(result capability.ComposeResult, doc manifest.Doc
 				Phase:   capability.PhaseRuntimeConfig,
 				Code:    capability.CodeMissingRuntimeServiceConfig,
 				Path:    "merges." + destination,
-				Message: fmt.Sprintf("runtime service %q requires config section %q in %s", service, section, destination),
+				Message: fmt.Sprintf("base service %q requires config section %q in %s", service, section, destination),
 				Fix:     fmt.Sprintf("add %q to the merged config sections", section),
 			})
 		}

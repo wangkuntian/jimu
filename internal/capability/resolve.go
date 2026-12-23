@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"jimu/internal/contract"
+	"jimu/internal/contract/metadata"
 )
 
 // Degradation 描述一个能力**声明**的可选依赖（SoftRequires）不在已解析启用集里。
@@ -26,69 +26,76 @@ type Degradation struct {
 // （tools/checkcapabilities）负责。
 func validateStructure(caps []contract.Descriptor) error {
 	for _, d := range caps {
-		hard := make(map[string]bool, len(d.Requires))
-		for _, dep := range d.Requires {
-			hard[dep] = true
-		}
-		seen := make(map[string]bool, len(d.SoftRequires))
-		for _, dep := range d.SoftRequires {
-			if dep == d.Name {
-				return fmt.Errorf("capability %q soft-requires itself", d.Name)
-			}
-			if hard[dep] {
-				return fmt.Errorf("capability %q declares %q in both Requires and SoftRequires", d.Name, dep)
-			}
-			if seen[dep] {
-				return fmt.Errorf("capability %q duplicates soft requirement %q", d.Name, dep)
-			}
-			seen[dep] = true
-		}
-		seenDriver := make(map[string]bool, len(d.Drivers))
-		for _, drv := range d.Drivers {
-			if drv == "" {
-				return fmt.Errorf("capability %q declares an empty driver name", d.Name)
-			}
-			if seenDriver[drv] {
-				return fmt.Errorf("capability %q duplicates driver %q", d.Name, drv)
-			}
-			seenDriver[drv] = true
-		}
-		seenSchemaDep := make(map[string]bool, len(d.MigrationSchemaDeps))
-		for _, dep := range d.MigrationSchemaDeps {
-			if dep == d.Name {
-				return fmt.Errorf("capability %q depends on its own migration schema", d.Name)
-			}
-			if seenSchemaDep[dep] {
-				return fmt.Errorf("capability %q duplicates migration schema dependency %q", d.Name, dep)
-			}
-			seenSchemaDep[dep] = true
-		}
-		seenService := make(map[contract.RuntimeService]bool, len(d.RuntimeServices))
-		for _, service := range d.RuntimeServices {
-			if !validRuntimeService(service) {
-				return fmt.Errorf("capability %q declares unknown runtime service %q", d.Name, service)
-			}
-			if seenService[service] {
-				return fmt.Errorf("capability %q duplicates runtime service %q", d.Name, service)
-			}
-			seenService[service] = true
-		}
-		switch d.ProtectedHTTPMiddleware {
-		case contract.ProtectedHTTPMiddlewareNone,
-			contract.ProtectedHTTPMiddlewarePrimary,
-			contract.ProtectedHTTPMiddlewareFallback:
-		default:
-			return fmt.Errorf("capability %q declares unknown protected middleware mode %q", d.Name, d.ProtectedHTTPMiddleware)
-		}
-		if err := validateConflicts(d); err != nil {
+		if err := validateDescriptor(d); err != nil {
 			return err
 		}
-		if err := validatePorts(d); err != nil {
-			return err
+	}
+	return nil
+}
+
+func validateDescriptor(d contract.Descriptor) error {
+	hard := make(map[string]bool, len(d.Requires))
+	for _, dep := range d.Requires {
+		hard[dep] = true
+	}
+	seen := make(map[string]bool, len(d.SoftRequires))
+	for _, dep := range d.SoftRequires {
+		if dep == d.Name {
+			return fmt.Errorf("capability %q soft-requires itself", d.Name)
 		}
-		if err := validateDriverSpecs(d); err != nil {
-			return err
+		if hard[dep] {
+			return fmt.Errorf("capability %q declares %q in both Requires and SoftRequires", d.Name, dep)
 		}
+		if seen[dep] {
+			return fmt.Errorf("capability %q duplicates soft requirement %q", d.Name, dep)
+		}
+		seen[dep] = true
+	}
+	seenDriver := make(map[string]bool, len(d.Drivers))
+	for _, drv := range d.Drivers {
+		if drv == "" {
+			return fmt.Errorf("capability %q declares an empty driver name", d.Name)
+		}
+		if seenDriver[drv] {
+			return fmt.Errorf("capability %q duplicates driver %q", d.Name, drv)
+		}
+		seenDriver[drv] = true
+	}
+	seenSchemaDep := make(map[string]bool, len(d.MigrationSchemaDeps))
+	for _, dep := range d.MigrationSchemaDeps {
+		if dep == d.Name {
+			return fmt.Errorf("capability %q depends on its own migration schema", d.Name)
+		}
+		if seenSchemaDep[dep] {
+			return fmt.Errorf("capability %q duplicates migration schema dependency %q", d.Name, dep)
+		}
+		seenSchemaDep[dep] = true
+	}
+	seenService := make(map[contract.BaseService]bool, len(d.BaseServices))
+	for _, service := range d.BaseServices {
+		if !validBaseService(service) {
+			return fmt.Errorf("capability %q declares unknown base service %q", d.Name, service)
+		}
+		if seenService[service] {
+			return fmt.Errorf("capability %q duplicates base service %q", d.Name, service)
+		}
+		seenService[service] = true
+	}
+	switch d.ProtectedHTTPMiddleware {
+	case contract.ProtectedHTTPMiddlewareNone,
+		contract.ProtectedHTTPMiddlewarePrimary,
+		contract.ProtectedHTTPMiddlewareFallback:
+	default:
+		return fmt.Errorf("capability %q declares unknown protected middleware mode %q", d.Name, d.ProtectedHTTPMiddleware)
+	}
+	if err := validateConflicts(d); err != nil {
+		return err
+	}
+	if err := validatePorts(d); err != nil {
+		return err
+	}
+	if err := validateDriverSpecs(d); err != nil {
+		return err
 	}
 	return nil
 }
@@ -157,13 +164,13 @@ func validateDriverSpecs(d contract.Descriptor) error {
 		if !declared[spec.Name] {
 			return fmt.Errorf("capability %q declares driver spec %q outside Drivers", d.Name, spec.Name)
 		}
-		services := make(map[contract.RuntimeService]bool, len(spec.RuntimeServices))
-		for _, service := range spec.RuntimeServices {
-			if !validRuntimeService(service) {
-				return fmt.Errorf("capability %q driver %q declares unknown runtime service %q", d.Name, spec.Name, service)
+		services := make(map[contract.BaseService]bool, len(spec.BaseServices))
+		for _, service := range spec.BaseServices {
+			if !validBaseService(service) {
+				return fmt.Errorf("capability %q driver %q declares unknown base service %q", d.Name, spec.Name, service)
 			}
 			if services[service] {
-				return fmt.Errorf("capability %q driver %q duplicates runtime service %q", d.Name, spec.Name, service)
+				return fmt.Errorf("capability %q driver %q duplicates base service %q", d.Name, spec.Name, service)
 			}
 			services[service] = true
 		}
@@ -328,22 +335,23 @@ func deepCopyDescriptor(d contract.Descriptor) contract.Descriptor {
 	d.Consumes = append([]contract.ConsumedPort(nil), d.Consumes...)
 	d.DriverSpecs = append([]contract.DriverSpec(nil), d.DriverSpecs...)
 	for i := range d.DriverSpecs {
-		d.DriverSpecs[i].RuntimeServices = append([]contract.RuntimeService(nil), d.DriverSpecs[i].RuntimeServices...)
+		d.DriverSpecs[i].BaseServices = append([]contract.BaseService(nil), d.DriverSpecs[i].BaseServices...)
 	}
 	d.Owns = append([]string(nil), d.Owns...)
 	d.MigrationSchemaDeps = append([]string(nil), d.MigrationSchemaDeps...)
-	d.RuntimeServices = append([]contract.RuntimeService(nil), d.RuntimeServices...)
+	d.BaseServices = append([]contract.BaseService(nil), d.BaseServices...)
 	d.Permissions = append([]contract.Permission(nil), d.Permissions...)
 	d.Configs = append([]contract.ConfigSpec(nil), d.Configs...)
 	return d
 }
 
-func validRuntimeService(service contract.RuntimeService) bool {
+func validBaseService(service contract.BaseService) bool {
 	switch service {
-	case contract.RuntimeServiceMySQL,
-		contract.RuntimeServiceRedis,
-		contract.RuntimeServiceKafka,
-		contract.RuntimeServiceRabbitMQ:
+	case contract.BaseServiceDatabase,
+		contract.BaseServiceRedis,
+		contract.BaseServiceKafka,
+		contract.BaseServiceRabbitMQ,
+		contract.BaseServiceS3:
 		return true
 	default:
 		return false

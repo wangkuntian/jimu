@@ -3,7 +3,6 @@ package manifest
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,41 +10,49 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func v3MinimalDocument() Document {
-	doc := validDocument()
-	doc.SchemaVersion = PreviousSchemaVersion
+func v3MinimalDocument() legacyDocument {
+	doc := legacyDocumentFrom(validDocument())
+	doc.SchemaVersion = SchemaVersionV3
 	doc.Generation = nil
 	doc.Selection.Profile = "minimal"
 	doc.Selection.Capabilities = []string{}
 	doc.Selection.Drivers = map[string][]string{}
+	doc.Composition.ContractVersion = LegacyCompositionContractVersion
 	doc.Composition.Requested = []string{}
 	doc.Composition.Resolved = []string{}
 	doc.Composition.AutoAdded = []string{}
 	doc.Composition.Drivers = map[string][]string{}
-	doc.Capabilities = []Capability{}
+	doc.Capabilities = []legacyCapability{}
 	doc.Report.Capabilities = []string{}
 	doc.Digest = ""
 	return doc
 }
 
-func writeV3MinimalFixture(t *testing.T) string {
+func writeLegacyFixture(t *testing.T, doc legacyDocument) string {
 	t.Helper()
-	doc := v3MinimalDocument()
-	content, err := json.Marshal(normalize(doc))
+	content, err := marshalLegacyCanonical(doc)
 	require.NoError(t, err)
 	sum := sha256.Sum256(content)
 	doc.Digest = "sha256:" + hex.EncodeToString(sum[:])
-	content, err = json.Marshal(normalize(doc))
+	content, err = marshalLegacyCanonical(doc)
 	require.NoError(t, err)
-	path := filepath.Join(t.TempDir(), "v3-minimal.json")
+	path := filepath.Join(t.TempDir(), "legacy.json")
 	require.NoError(t, os.WriteFile(path, content, 0o644))
 	return path
+}
+
+func writeV3MinimalFixture(t *testing.T) string {
+	t.Helper()
+	return writeLegacyFixture(t, v3MinimalDocument())
 }
 
 func TestV3MinimalGetsLegacyGenerationDefaults(t *testing.T) {
 	doc, err := Load(writeV3MinimalFixture(t))
 	require.NoError(t, err)
 	require.Equal(t, CurrentSchemaVersion, doc.SchemaVersion)
+	require.Equal(t, CompositionContractVersion, doc.Composition.ContractVersion)
+	require.Empty(t, doc.Selection.Services)
+	require.Empty(t, doc.Composition.BaseServices)
 	require.NotNil(t, doc.Generation)
 	require.False(t, doc.Generation.RuntimeClosure)
 	require.Equal(t, GenerationTestsAll, doc.Generation.Tests)

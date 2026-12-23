@@ -203,6 +203,7 @@ func TestFullProfileKeepsCompositionDependentTests(t *testing.T) {
 	for _, rel := range compositionDeps {
 		assert.FileExists(t, filepath.Join(full, filepath.FromSlash(rel)), "full 形态应保留 %s", rel)
 	}
+	assert.NoFileExists(t, filepath.Join(full, "internal/assembly/portflow_probe_test.go"), "生成器专用 probe 测试不得进入生成项目")
 
 	subset := filepath.Join(t.TempDir(), "subset")
 	_, err = newProjectForTest(t, NewOptions{Dir: subset, With: withProtectedProvider("queue"), Module: "example.com/proj", NoTidy: true})

@@ -9,8 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"jimu/internal/contract"
 	"jimu/internal/profiles/minimal"
 	"jimu/tools/generator/manifest"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestShapeCapabilitiesFollowProfileAssemblyOrder(t *testing.T) {
@@ -107,10 +110,11 @@ func TestExportWithUsesHardDependencyClosureAndDriverSelection(t *testing.T) {
 func TestExportRejectsInvalidSelection(t *testing.T) {
 	root := repositoryRoot(t)
 	for name, req := range map[string]Request{
-		"both profile and with": {Root: root, Profile: "minimal", With: "user", Module: "example.com/x"},
-		"template and profile":  {Root: root, Template: "minimal", Profile: "minimal", Module: "example.com/x"},
-		"unknown template":      {Root: root, Template: "ghost", Module: "example.com/x"},
-		"invalid shape":         {Root: root, With: "user", Shape: "../bad", Module: "example.com/x"},
+		"template and preset":  {Root: root, Template: "minimal", Preset: "minimal", Module: "example.com/x"},
+		"template and profile": {Root: root, Template: "minimal", Profile: "minimal", Module: "example.com/x"},
+		"unknown template":     {Root: root, Template: "ghost", Module: "example.com/x"},
+		"invalid shape":        {Root: root, With: "user", Shape: "../bad", Module: "example.com/x"},
+		"invalid preset shape": {Root: root, Preset: "auth", Shape: "../bad", Module: "example.com/x"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Export(req); err == nil {
@@ -146,8 +150,8 @@ func TestExportCarriesPreflightFacts(t *testing.T) {
 	if auth.ProtectedHTTPMiddleware != "primary" {
 		t.Fatalf("auth protected middleware = %q, want primary", auth.ProtectedHTTPMiddleware)
 	}
-	if got := auth.RuntimeServices; len(got) != 2 || got[0] != "mysql" || got[1] != "redis" {
-		t.Fatalf("auth runtime services = %v, want [mysql redis]", got)
+	if got := auth.BaseServices; len(got) != 2 || got[0] != "db" || got[1] != "redis" {
+		t.Fatalf("auth base services = %v, want [db redis]", got)
 	}
 	user := byName["user"]
 	if got := user.MigrationSchemaDeps; len(got) != 1 || got[0] != "tenant" {
@@ -216,8 +220,8 @@ func TestExportPersistsCompositionResult(t *testing.T) {
 	if got := doc.Composition.AutoAdded; len(got) != 1 || got[0] != "user" {
 		t.Fatalf("auto_added = %v, want [user]", got)
 	}
-	if doc.Composition.Validity != manifest.CompositionValidityValid || doc.Composition.Support != manifest.CompositionSupportExperimental {
-		t.Fatalf("status = %s/%s, want valid/experimental", doc.Composition.Validity, doc.Composition.Support)
+	if doc.Composition.Validity != manifest.CompositionValidityValid || doc.Composition.Support != manifest.CompositionSupportCertified {
+		t.Fatalf("status = %s/%s, want valid/certified (equivalent to auth)", doc.Composition.Validity, doc.Composition.Support)
 	}
 }
 
@@ -274,6 +278,174 @@ func TestExportMatchesGoldens(t *testing.T) {
 			if !bytes.Equal(got, want) {
 				t.Fatalf("golden mismatch for %s", name)
 			}
+		})
+	}
+}
+
+func TestCapabilityFactsUseAbstractBaseServices(t *testing.T) {
+	root := repositoryRoot(t)
+	got := selectionBaseServices(selection{
+		declared: []string{"queue"},
+		drivers:  map[string][]string{"queue": {"kafka"}},
+	})
+	if !got[contract.BaseServiceDatabase] || !got[contract.BaseServiceKafka] {
+		t.Fatalf("selection base services = %v, want db and kafka", got)
+	}
+	if got[contract.BaseServiceRedis] {
+		t.Fatal("selection base services unexpectedly include redis")
+	}
+
+	doc, err := Export(Request{Root: root, With: "user,access,queue:kafka", Shape: "app", Module: "example.com/kafka"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]manifest.Capability{}
+	for _, capability := range doc.Capabilities {
+		byName[capability.Name] = capability
+	}
+	queue := byName["queue"]
+	if got := queue.BaseServices; len(got) != 2 || got[0] != "db" || got[1] != "kafka" {
+		t.Fatalf("queue base services = %v, want [db kafka]", got)
+	}
+	if doc.Selection.Profile != "" || len(doc.Merges) == 0 {
+		t.Fatalf("manifest is incomplete: %#v", doc.Selection)
+	}
+	appSections := map[string]bool{}
+	for _, section := range doc.Merges[0].Sections {
+		appSections[section] = true
+	}
+	if !appSections["kafka"] {
+		t.Fatalf("queue:kafka merges do not include kafka section: %v", doc.Merges[0].Sections)
+	}
+}
+
+func TestQueueRedisClosureExcludesKafkaClient(t *testing.T) {
+	root := repositoryRoot(t)
+	redisDoc, err := Export(Request{Root: root, With: "user,access,queue", Shape: "app", Module: "example.com/queue-redis"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range redisDoc.GeneratedFiles {
+		if strings.HasPrefix(file, "internal/platform/kafkaclient/") {
+			t.Fatalf("queue:redis generated files must not include %s", file)
+		}
+	}
+
+	kafkaDoc, err := Export(Request{Root: root, With: "user,access,queue:kafka", Shape: "app", Module: "example.com/queue-kafka"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, file := range kafkaDoc.GeneratedFiles {
+		if strings.HasPrefix(file, "internal/platform/kafkaclient/") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("queue:kafka generated files must include internal/platform/kafkaclient")
+	}
+}
+
+func TestQueueKafkaAndRedisClosureExcludesRabbitMQClient(t *testing.T) {
+	root := repositoryRoot(t)
+	for _, with := range []string{"user,access,queue", "user,access,queue:kafka"} {
+		doc, err := Export(Request{Root: root, With: with, Shape: "app", Module: "example.com/queue-no-rabbit"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range doc.GeneratedFiles {
+			if strings.HasPrefix(file, "internal/platform/rabbitmqclient/") {
+				t.Fatalf("%s generated files must not include %s", with, file)
+			}
+		}
+	}
+
+	rabbitDoc, err := Export(Request{Root: root, With: "user,access,queue:rabbitmq", Shape: "app", Module: "example.com/queue-rabbitmq"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, file := range rabbitDoc.GeneratedFiles {
+		if strings.HasPrefix(file, "internal/platform/rabbitmqclient/") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("queue:rabbitmq generated files must include internal/platform/rabbitmqclient")
+	}
+}
+
+func TestStorageLocalClosureExcludesS3Client(t *testing.T) {
+	root := repositoryRoot(t)
+	localDoc, err := Export(Request{Root: root, With: "user,access,storage:local", Shape: "app", Module: "example.com/storage-local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range localDoc.GeneratedFiles {
+		if strings.HasPrefix(file, "internal/platform/s3client/") || strings.HasPrefix(file, "internal/capabilities/storage/s3/") {
+			t.Fatalf("storage:local generated files must not include %s", file)
+		}
+	}
+
+	s3Doc, err := Export(Request{Root: root, With: "user,access,storage:s3", Shape: "app", Module: "example.com/storage-s3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, file := range s3Doc.GeneratedFiles {
+		if strings.HasPrefix(file, "internal/platform/s3client/") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("storage:s3 generated files must include internal/platform/s3client")
+	}
+}
+
+func TestV4FactRoundTrip(t *testing.T) {
+	doc, err := Export(Request{Root: repositoryRoot(t), Profile: "minimal", Module: "example.com/minimal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]manifest.Capability{}
+	for _, capability := range doc.Capabilities {
+		byName[capability.Name] = capability
+	}
+	if got := byName["auth"].BaseServices; len(got) != 2 || got[0] != "db" || got[1] != "redis" {
+		t.Fatalf("auth base services = %v, want [db redis]", got)
+	}
+}
+
+func TestExportForAddPreservesExplicitServicesDialectAndGeneration(t *testing.T) {
+	root := repositoryRoot(t)
+	for _, tc := range []struct {
+		name     string
+		services string
+		explicit []string
+		dialect  string
+	}{
+		{name: "mysql", services: "db:mysql,redis", explicit: []string{"db:mysql", "redis"}, dialect: "mysql"},
+		{name: "postgres", services: "db:postgres", explicit: []string{"db:postgres"}, dialect: "postgres"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous, err := Export(Request{
+				Root: root, Template: "auth", Services: tc.services, Module: "example.com/" + tc.name,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.explicit, previous.Selection.Services)
+			require.Equal(t, tc.dialect, DialectForServices(previous.Selection.Services))
+
+			next, err := ExportForAdd(root, previous, []string{"cache"}, "memory", false, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.explicit, next.Selection.Services)
+			require.Equal(t, tc.dialect, DialectForServices(next.Selection.Services))
+			require.Equal(t, previous.Composition.BaseServices, next.Composition.BaseServices)
+			require.Equal(t, previous.Generation, next.Generation)
+			require.Contains(t, next.Composition.Resolved, "cache")
+			require.Contains(t, next.Composition.Requested, "cache")
 		})
 	}
 }

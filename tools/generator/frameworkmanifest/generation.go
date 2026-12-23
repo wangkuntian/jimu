@@ -108,6 +108,7 @@ func defaultGeneration(profile, with string, declared []string) manifest.Generat
 	if profile == "" && with != "" {
 		generation.Deploy = DefaultDeploy("")
 		generation.CLIUI = manifest.GenerationCLIUIBoth
+		generation.ToolsMode = manifest.GenerationToolsAll
 		if len(declared) > 0 {
 			generation.CLI = manifest.GenerationCLIFull
 		}

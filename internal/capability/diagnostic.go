@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"jimu/internal/contract"
+	"jimu/internal/contract/metadata"
 )
 
 // Phase 是诊断所属的解析阶段。解析顺序固定为 Phase 从小到大；同一阶段内再按
