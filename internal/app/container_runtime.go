@@ -4,10 +4,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"jimu/internal/config"
-	"jimu/internal/contract"
 	"jimu/internal/platform/httpclient"
 	"jimu/internal/platform/logger"
 	"jimu/internal/platform/metrics"
@@ -15,24 +15,14 @@ import (
 	"jimu/internal/platform/scheduler"
 )
 
-// runtimeDeps 是内核运行期组件集合。标准构建包含调度器、出站 HTTP、
-// 错误上报与指标；lean 构建由 container_runtime_empty.go 提供空实现。
-type runtimeDeps struct {
-	jobRegistry contract.JobRegistry
-	scheduler   contract.Scheduler
-	httpClient  contract.HTTPClient
-	reporter    contract.Reporter
-	collector   contract.MetricsCollector
-	stopFn      func(context.Context) error
-	collectFn   func()
-}
+func init() { runtimeDepsFactory = newRuntimeDeps }
 
 func newRuntimeDeps(
 	cfg *config.Config,
 	log *logger.Logger,
 	capCfgs *CapabilityConfigs,
 	database dbState,
-	redis redisState,
+	redis optionalState,
 ) (runtimeDeps, error) {
 	var schedulerCfg scheduler.Config
 	if c, ok := SectionOf[*scheduler.Config](capCfgs, scheduler.ConfigKey); ok {
@@ -40,9 +30,13 @@ func newRuntimeDeps(
 	}
 	var schedStore scheduler.Store = scheduler.NewMemoryStore()
 	if schedulerCfg.Store == scheduler.StoreMySQL {
-		store, err := database.mysqlStore()
+		rawStore, err := database.mysqlStore()
 		if err != nil {
 			return runtimeDeps{}, err
+		}
+		store, ok := rawStore.(scheduler.Store)
+		if !ok {
+			return runtimeDeps{}, fmt.Errorf("scheduler store mysql requires a mysql runtime service")
 		}
 		schedStore = store
 	}

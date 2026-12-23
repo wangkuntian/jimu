@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"jimu/internal/capability"
+	"jimu/internal/config"
 	"jimu/internal/contract"
 	"jimu/internal/platform/health"
 	platformhttp "jimu/internal/platform/http"
@@ -27,6 +28,21 @@ import (
 // 生成器在不需要可观测性时排除那个文件，这里保留的空实现保证仍能编译。
 var initObservability = func(*Container) error { return nil }
 
+type readinessHook func(*Container) []health.Checker
+
+type middlewareHook func(*Container, *config.Config) []gin.HandlerFunc
+
+type instrumentHook func(*Container) error
+
+// 可选内核组件在各自文件 init 时注册扩展点；未启用的组件不注册，核心不保留空实现文件。
+var (
+	readinessHooks    []readinessHook
+	middlewareHooks   []middlewareHook
+	instrumentHooks   []instrumentHook
+	tracingMiddleware = func() platformhttp.TracingMiddleware { return nil }
+	metricsHandler    func() http.Handler
+)
+
 func Bootstrap(container *Container, components []contract.Component, jobs []contract.Job, modules ...contract.Module) (*Application, error) {
 	cfg := container.Config
 
@@ -40,7 +56,10 @@ func Bootstrap(container *Container, components []contract.Component, jobs []con
 	}
 
 	// 租户维度限流（Redis 滑动窗口）：挂在受保护中间件之后，平台级视角跳过
-	extraProtected := redisMiddlewares(container, cfg)
+	var extraProtected []gin.HandlerFunc
+	for _, hook := range middlewareHooks {
+		extraProtected = append(extraProtected, hook(container, cfg)...)
+	}
 	if err := registerHTTP(router, container.Logger, extraProtected, modules...); err != nil {
 		return nil, err
 	}
@@ -67,7 +86,9 @@ func Bootstrap(container *Container, components []contract.Component, jobs []con
 	if err != nil {
 		return nil, err
 	}
-	checkers = append(checkers, redisHealthCheck(container)...)
+	for _, hook := range readinessHooks {
+		checkers = append(checkers, hook(container)...)
+	}
 	readiness := health.NewReadiness(
 		time.Duration(cfg.Management.ProbeTimeoutSec)*time.Second,
 		checkers...,

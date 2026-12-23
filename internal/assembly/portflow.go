@@ -124,7 +124,7 @@ func probeWires(a Assembly, enabled []string) (ProbeResult, []string, error) {
 	container := &app.Container{
 		Config:            cfg,
 		CapabilityConfigs: capCfgs,
-		Logger:            logger.New(cfg.Log),
+		Logger:            logger.Nop(),
 		EventBus:          event.New(),
 		HTTPClient:        httpclient.New(httpclient.Config{}),
 	}

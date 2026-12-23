@@ -43,13 +43,20 @@ type Assembly struct {
 	Version string
 	// Capabilities 顺序即解析与装配顺序：提供端口的能力必须排在消费它的能力之前。
 	Capabilities []Capability
+	// BaseServices 是本形态显式要求的内核基础服务（抽象服务名，生成期写入 profile 模板）。
+	// 与能力/驱动声明的 BaseServices 取并集，驱动内核容器构造 db/redis/kafka/rabbitmq/s3 状态。
+	BaseServices []contract.BaseService
+	// Extension 是用户扩展装配钩子：在能力装配完成后、Seed/Bootstrap 之前执行，
+	// 可经 Context 注册模块/组件/任务/端口；nil 表示无扩展（行为不变）。
+	// 仅 Run 调用，WireFor/ProbeAssembly/Resolve 不调用。
+	Extension func(*Context) error
 	// Seed 在全部能力装配完成、Bootstrap 之前执行；nil 表示不在启动时播种。
 	Seed func(*Context) error
 }
 
 // Run 驱动一个形态的完整生命周期：
 // 加载配置 → 解析启用集 → 加载能力配置段 → 构造内核容器 → 建装配上下文 →
-// 按解析顺序 Wire/Register → Seed → Bootstrap → 运行直到收到退出信号。
+// 按解析顺序 Wire/Register → Extension → Seed → Bootstrap → 运行直到收到退出信号。
 func Run(a Assembly) error {
 	if err := validateAssembly(a); err != nil {
 		return err
@@ -86,7 +93,7 @@ func Run(a Assembly) error {
 	for _, capability := range a.Capabilities {
 		drivers[capability.Descriptor.Name] = slices.Clone(capability.Drivers)
 	}
-	container, err := app.NewContainer(cfg, sections, capCfgs, caps, enabled, drivers)
+	container, err := app.NewContainer(cfg, sections, capCfgs, caps, enabled, drivers, a.BaseServices)
 	if err != nil {
 		return fmt.Errorf("create container: %w", err)
 	}
@@ -110,6 +117,13 @@ func Run(a Assembly) error {
 	if err != nil {
 		stop()
 		return fmt.Errorf("assembly %q: %w", a.Name, err)
+	}
+
+	if a.Extension != nil {
+		if err := a.Extension(ctx); err != nil {
+			stop()
+			return fmt.Errorf("extension: %w", err)
+		}
 	}
 
 	if a.Seed != nil {

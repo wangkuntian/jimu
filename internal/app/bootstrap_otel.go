@@ -17,12 +17,16 @@ func init() { initObservability = setupObservability }
 
 func setupObservability(container *Container) error {
 	cfg := container.Config
+	rt, _ := container.otel.hooks.(*otelRuntime)
+	if rt == nil {
+		return nil
+	}
 
 	tp, err := observability.InitTracing(context.Background(), cfg.OTEL)
 	if err != nil {
 		return err
 	}
-	container.otel.tracerProvider = tp
+	rt.tracerProvider = tp
 
 	// 指标推送（OTLP/gRPC → OpenObserve）：基于 Prometheus 默认 registry。
 	if cfg.OTEL.Enabled && cfg.OTEL.MetricsEnabled {
@@ -35,7 +39,7 @@ func setupObservability(container *Container) error {
 				container.Logger.Errorw("openobserve metrics pusher init failed", "error", err.Error())
 			} else {
 				pusher.Start()
-				container.otel.metricsPusher = pusher
+				rt.metricsPusher = pusher
 			}
 		}
 	}
@@ -46,8 +50,10 @@ func setupObservability(container *Container) error {
 		if err := container.db.instrumentOTel(); err != nil {
 			return err
 		}
-		if err := instrumentRedisTracing(container); err != nil {
-			return err
+		for _, hook := range instrumentHooks {
+			if err := hook(container); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -217,6 +217,40 @@ func newProfilesSqliteDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func wireStructuralSeedContext(t *testing.T, db *gorm.DB, log *logger.Logger, caps []contract.Descriptor) *assembly.Context {
+	t.Helper()
+	declared := make([]assembly.Capability, 0, len(caps))
+	for _, descriptor := range caps {
+		declared = append(declared, assembly.Capability{
+			Descriptor: descriptor,
+			Wire: func(*assembly.Context) (contract.Module, error) {
+				return nil, nil
+			},
+		})
+	}
+	ctx, _, err := assembly.WireFor(
+		&app.Container{Config: &config.Config{}, DB: db, Logger: log},
+		nil, nil, assembly.Assembly{Name: "structural-seed-test", Capabilities: declared}, caps,
+	)
+	require.NoError(t, err)
+	return ctx
+}
+
+func newStructuralSeedDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := newProfilesSqliteDB(t)
+	require.NoError(t, db.AutoMigrate(
+		&roledomain.Permission{},
+		&roledomain.Role{},
+		&userdomain.User{},
+		&tenantdomain.Tenant{},
+		&tenantdomain.Plan{},
+	))
+	require.NoError(t, db.Exec("CREATE TABLE role_permissions (role_id INTEGER, permission_id INTEGER)").Error)
+	require.NoError(t, db.Exec("CREATE TABLE user_roles (user_id INTEGER, role_id INTEGER)").Error)
+	return db
+}
+
 // TestStructuralSeedSkipsWithNoAdminPassword 钉住启动行为不变：ADMIN_PASSWORD 与
 // ADMIN_PASSWORD_FILE 都未设置时
 // StructuralSeed 必须正常返回 nil（容器启动早于 CLI 迁移，表可能还不存在），且只有库中
@@ -269,28 +303,56 @@ func TestStructuralSeedUsesAdminPasswordFile(t *testing.T) {
 	t.Setenv("ADMIN_PASSWORD_FILE", passwordFile)
 	t.Setenv("ADMIN_PASSWORD", "")
 
-	db := newProfilesSqliteDB(t)
-	require.NoError(t, db.AutoMigrate(
-		&roledomain.Permission{},
-		&roledomain.Role{},
-		&userdomain.User{},
-		&tenantdomain.Tenant{},
-		&tenantdomain.Plan{},
-	))
-	require.NoError(t, db.Exec("CREATE TABLE role_permissions (role_id INTEGER, permission_id INTEGER)").Error)
-	require.NoError(t, db.Exec("CREATE TABLE user_roles (user_id INTEGER, role_id INTEGER)").Error)
+	db := newStructuralSeedDB(t)
 
 	log := logger.New(config.LogConfig{Output: filepath.Join(t.TempDir(), "server.log")})
-	ctx, _, err := assembly.WireFor(
-		&app.Container{Config: &config.Config{}, DB: db, Logger: log},
-		nil, nil, assembly.Assembly{Name: "structural-seed-admin-file-test"}, nil,
-	)
-	require.NoError(t, err)
+	caps := []contract.Descriptor{{Name: "user"}, {Name: "access"}}
+	ctx := wireStructuralSeedContext(t, db, log, caps)
 	require.NoError(t, profiles.StructuralSeed(ctx))
 
 	var admin userdomain.User
 	require.NoError(t, db.Where("username = ?", "admin").First(&admin).Error)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(admin.Password), []byte("secret-from-file")))
+}
+
+func TestStructuralSeedSkipsWithNoCapabilities(t *testing.T) {
+	t.Setenv("ADMIN_PASSWORD_FILE", "")
+	t.Setenv("ADMIN_PASSWORD", "probe-secret")
+	db := newStructuralSeedDB(t)
+
+	logPath := filepath.Join(t.TempDir(), "server.log")
+	log := logger.New(config.LogConfig{Output: logPath})
+	ctx, _, err := assembly.WireFor(
+		&app.Container{Config: &config.Config{}, DB: db, Logger: log},
+		nil, nil, assembly.Assembly{Name: "structural-seed-no-caps"}, nil,
+	)
+	require.NoError(t, err)
+	require.NoError(t, profiles.StructuralSeed(ctx))
+
+	out, readErr := os.ReadFile(logPath)
+	require.NoError(t, readErr)
+	require.Contains(t, string(out), "structural seed skipped")
+	require.Contains(t, string(out), "capabilities")
+	var count int64
+	require.NoError(t, db.Model(&userdomain.User{}).Count(&count).Error)
+	require.Zero(t, count, "0 能力项目不应写入 admin 种子")
+}
+
+func TestStructuralSeedSkipsWhenRequiredSchemaMissing(t *testing.T) {
+	t.Setenv("ADMIN_PASSWORD_FILE", "")
+	t.Setenv("ADMIN_PASSWORD", "probe-secret")
+	db := newProfilesSqliteDB(t)
+
+	logPath := filepath.Join(t.TempDir(), "server.log")
+	log := logger.New(config.LogConfig{Output: logPath})
+	caps := []contract.Descriptor{{Name: "cache"}}
+	ctx := wireStructuralSeedContext(t, db, log, caps)
+	require.NoError(t, profiles.StructuralSeed(ctx))
+
+	out, readErr := os.ReadFile(logPath)
+	require.NoError(t, readErr)
+	require.Contains(t, string(out), "structural seed skipped")
+	require.Contains(t, string(out), "required schema")
 }
 
 // 0 能力项目没有数据库：StructuralSeed 必须在 nil DB 上安全返回，

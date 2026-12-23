@@ -5,9 +5,13 @@ package profiles
 import (
 	"jimu/internal/assembly"
 	"jimu/internal/platform/seeding"
+
+	"gorm.io/gorm"
 )
 
-// StructuralSeed 是各形态共用的既有结构性种子：默认租户、free 套餐、超管角色、
+func init() { structuralSeed = runStructuralSeed }
+
+// runStructuralSeed 是各形态共用的既有结构性种子：默认租户、free 套餐、超管角色、
 // admin 用户，加上按**本形态解析集**聚合的权限点，并同步 Casbin 策略
 // （seeding.RunSeedWithCasbin，与 `jimu seed` 同一实现，幂等）。
 //
@@ -21,15 +25,25 @@ import (
 // 容器启动早于 CLI 迁移、compose 也不向 server 注入该变量，服务启动不应因缺少该变量而失败。
 // 跳过时还会在**库中无任何账号**的情况下补一条 error 级提示（seeding.WarnIfNoAccounts）：
 // 关闭公开注册又没种出 admin 的部署将没有任何可用登录，必须显式告知下一步。
-func StructuralSeed(ctx *assembly.Context) error {
-	if ctx.DB() == nil {
+func runStructuralSeed(ctx *assembly.Context) error {
+	db, _ := ctx.DB().(*gorm.DB)
+	if db == nil {
 		ctx.Logger().Warnw("structural seed skipped", "missing", "database")
 		return nil
 	}
 	if seeding.AdminPassword() == "" {
 		ctx.Logger().Warnw("structural seed skipped", "missing", "ADMIN_PASSWORD or ADMIN_PASSWORD_FILE")
-		seeding.WarnIfNoAccounts(ctx.DB(), ctx.Logger())
+		seeding.WarnIfNoAccounts(db, ctx.Logger())
 		return nil
 	}
-	return seeding.RunSeedWithCasbin(ctx.DB(), ctx.Capabilities())
+	caps := ctx.Capabilities()
+	if len(caps) == 0 {
+		ctx.Logger().Warnw("structural seed skipped", "missing", "capabilities")
+		return nil
+	}
+	if missing := seeding.MissingSeedSchema(db); len(missing) > 0 {
+		ctx.Logger().Warnw("structural seed skipped", "missing", "required schema", "tables", missing)
+		return nil
+	}
+	return seeding.RunSeedWithCasbin(db, caps)
 }

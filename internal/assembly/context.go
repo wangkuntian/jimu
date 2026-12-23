@@ -49,8 +49,32 @@ func (c *Context) Config() *config.Config { return c.container.Config }
 // Logger 内核日志器。
 func (c *Context) Logger() *logger.Logger { return c.container.Logger }
 
-// DB gorm 句柄（jimu_nodb 构建中为 nil）。
-func (c *Context) DB() app.DBHandle { return c.container.DB }
+// DB gorm 句柄（未启用数据库时返回 nil）。
+func (c *Context) DB() any { return c.container.DB }
+
+// Redis 缓存客户端（未启用 Redis 时为 nil）。
+func (c *Context) Redis() any { return c.container.RedisClient() }
+
+// Lock 分布式锁（未启用 Redis 时为 nil）。
+func (c *Context) Lock() any { return c.container.RedisLock() }
+
+// Kafka 内核 Kafka 客户端（未启用 Kafka 时为 nil）。
+func (c *Context) Kafka() any { return c.container.KafkaClient() }
+
+// RabbitMQ 内核 RabbitMQ 客户端（未启用 RabbitMQ 时为 nil）。
+func (c *Context) RabbitMQ() any { return c.container.RabbitMQClient() }
+
+// S3 内核 S3 客户端（未启用 S3 时为 nil）。
+func (c *Context) S3() any { return c.container.S3Client() }
+
+// HTTPClient 统一出站 HTTP client；lean 构建为 nil。
+func (c *Context) HTTPClient() contract.HTTPClient { return c.container.HTTPClient }
+
+// Scheduler 定时任务调度器；lean 构建为 nil。
+func (c *Context) Scheduler() contract.Scheduler { return c.container.Scheduler }
+
+// Reporter 错误上报器；lean 构建为 nil。
+func (c *Context) Reporter() contract.Reporter { return c.container.Reporter }
 
 // Sections 按 YAML 点分键解码配置段。
 func (c *Context) Sections() config.SectionDecoder { return c.sections }

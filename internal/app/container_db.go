@@ -11,62 +11,45 @@ import (
 	"jimu/internal/platform/health"
 	"jimu/internal/platform/logger"
 	"jimu/internal/platform/metrics"
-
-	"gorm.io/gorm"
 )
 
-// DBHandle is the concrete database handle in DB-enabled builds.
-type DBHandle = *gorm.DB
+func init() { dbStateFactory = newDBState }
 
-type dbState struct {
-	conn *gorm.DB
-}
-
-func newDBState(cfg *config.Config, log *logger.Logger, services map[contract.RuntimeService]bool) (dbState, error) {
+func newDBState(cfg *config.Config, log *logger.Logger, services map[contract.BaseService]bool) (dbState, error) {
 	if err := db.InitSnowflake(cfg.ID.WorkerID); err != nil {
 		return dbState{}, err
 	}
-	if !services[contract.RuntimeServiceMySQL] {
+	if !services[contract.BaseServiceDatabase] {
 		return dbState{}, nil
 	}
 	conn, err := db.ConnectWithRetry(cfg.DB, log)
 	if err != nil {
 		return dbState{}, err
 	}
-	return dbState{conn: conn}, nil
-}
-
-func (s dbState) handle() DBHandle { return s.conn }
-
-func (s dbState) close() error {
-	if s.conn == nil {
-		return nil
-	}
-	sqlDB, err := s.conn.DB()
-	if err != nil {
-		return err
-	}
-	return sqlDB.Close()
-}
-
-func (s dbState) collector() (contract.MetricsCollector, error) {
-	if s.conn == nil {
-		return nil, nil
-	}
-	sqlDB, err := s.conn.DB()
-	if err != nil {
-		return nil, fmt.Errorf("get database pool: %w", err)
-	}
-	return metrics.NewDBCollector(sqlDB, "primary"), nil
-}
-
-func (s dbState) readiness() ([]health.Checker, error) {
-	if s.conn == nil {
-		return nil, nil
-	}
-	sqlDB, err := s.conn.DB()
-	if err != nil {
-		return nil, fmt.Errorf("get database pool: %w", err)
-	}
-	return []health.Checker{health.NewSQLChecker(sqlDB)}, nil
+	return dbState{
+		handleFn: func() any { return conn },
+		closeFn: func() error {
+			sqlDB, err := conn.DB()
+			if err != nil {
+				return err
+			}
+			return sqlDB.Close()
+		},
+		collectorFn: func() (contract.MetricsCollector, error) {
+			sqlDB, err := conn.DB()
+			if err != nil {
+				return nil, fmt.Errorf("get database pool: %w", err)
+			}
+			return metrics.NewDBCollector(sqlDB, "primary"), nil
+		},
+		readinessFn: func() ([]health.Checker, error) {
+			sqlDB, err := conn.DB()
+			if err != nil {
+				return nil, fmt.Errorf("get database pool: %w", err)
+			}
+			return []health.Checker{health.NewSQLChecker(sqlDB)}, nil
+		},
+		instrumentOTelFn: func() error { return dbOTelInstrument(conn) },
+		mysqlStoreFn:     func() (any, error) { return mysqlStoreFactory(conn) },
+	}, nil
 }
