@@ -9,6 +9,8 @@ import (
 	"jimu/internal/capabilities/auth/authstore"
 	"jimu/internal/config"
 	"jimu/internal/contract"
+
+	"gorm.io/gorm"
 )
 
 // errProvisioningRequiresPublicRegistration tenant 开通式注册要求公开注册。
@@ -61,7 +63,8 @@ func Wire(ctx *assembly.Context) (contract.Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init auth stores: %w", err)
 	}
-	mod := New(ctx.DB(), stores, *cfg,
+	db, _ := ctx.DB().(*gorm.DB)
+	mod := New(db, stores, *cfg,
 		ctx.Config().HTTP.Mode == config.HTTPModeRelease,
 		captchaVerifier,
 		ctx.Port("outbox"), ctx.Port("notification"), ctx.Port("encryption"),

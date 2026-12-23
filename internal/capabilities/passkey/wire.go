@@ -4,6 +4,9 @@ import (
 	"jimu/internal/assembly"
 	"jimu/internal/config"
 	"jimu/internal/contract"
+	redistore "jimu/internal/platform/redisclient"
+
+	"gorm.io/gorm"
 )
 
 // Wire 装配 WebAuthn 能力：WebAuthn 参数取自 passkey 段，JWT/签发参数取自 auth 段，
@@ -16,9 +19,11 @@ func Wire(ctx *assembly.Context) (contract.Module, error) {
 	finalizer, _ := ctx.Port("auth").(contract.LoginFinalizer)
 	users, _ := ctx.Port(contract.UserinfoPortName).(contract.UserinfoSource)
 	tenants, _ := ctx.Port(contract.TenantInfoPortName).(contract.TenantStateSource)
+	db, _ := ctx.DB().(*gorm.DB)
+	rdb, _ := ctx.Redis().(redistore.Client)
 	return New(Deps{
-		DB:         ctx.DB(),
-		Redis:      ctx.Redis(),
+		DB:         db,
+		Redis:      rdb,
 		AuthCfg:    ctx.AuthConfig(),
 		Config:     *cfg,
 		Users:      users,

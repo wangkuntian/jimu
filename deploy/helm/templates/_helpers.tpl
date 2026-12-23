@@ -16,3 +16,16 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "jimu.formatAddr" -}}
 {{- printf "%s:%d" .host .port -}}
 {{- end }}
+
+{{/* 外部 Secret 名称：优先使用 db/rabbitmq/s3 段的 existingSecret，缺省按 release 命名 */}}
+{{- define "jimu.existingSecret" -}}
+{{- if .Values.db -}}
+{{- .Values.db.existingSecret -}}
+{{- else if .Values.rabbitmq -}}
+{{- .Values.rabbitmq.existingSecret -}}
+{{- else if .Values.s3 -}}
+{{- index .Values.s3 "existingSecret" -}}
+{{- else -}}
+{{- printf "%s-secrets" .Release.Name -}}
+{{- end -}}
+{{- end }}

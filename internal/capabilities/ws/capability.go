@@ -6,7 +6,7 @@ import "jimu/internal/contract"
 // ws 为 console 提供管理端实时连接端口，不自行注册 HTTP 路由。
 var Descriptor = contract.Descriptor{
 	Name:     "ws",
-	Mount:    contract.MountProtected,
+	Mount:    contract.MountNone,
 	Provides: []contract.ProvidedPort{{Name: PortName}},
 	Consumes: []contract.ConsumedPort{
 		{Name: contract.TenantInfoPortName},

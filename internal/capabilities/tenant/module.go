@@ -82,11 +82,11 @@ var migrationsFS embed.FS
 var Descriptor = contract.Descriptor{
 	Name: "tenant",
 	// tenant 迁移（005_tenants.sql）会 ALTER users/roles，须后于 user/access 执行
-	Requires:        []string{"user", "access"},
-	Migrations:      migrationsFS,
-	Owns:            []string{"tenants", "tenant_plans"},
-	Mount:           contract.MountProtected,
-	RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
+	Requires:     []string{"user", "access"},
+	Migrations:   migrationsFS,
+	Owns:         []string{"tenants", "tenant_plans"},
+	Mount:        contract.MountProtected,
+	BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
 	Provides: []contract.ProvidedPort{
 		{Name: PortName},
 		{Name: contract.TenantInfoPortName},

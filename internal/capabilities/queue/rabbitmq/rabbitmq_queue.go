@@ -4,11 +4,13 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 
 	"jimu/internal/capabilities/queue"
+	"jimu/internal/platform/rabbitmqclient"
 
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -16,11 +18,17 @@ import (
 
 func init() { queue.Register(queue.TypeRabbitMQ, New) }
 
-// New 构造 RabbitMQ 队列驱动（构造会连 broker，仅在 outbox.publisher=mq 时装配）。
-func New(cfg queue.Config) (queue.Queue, error) { return NewRabbitMQQueue(cfg.RabbitMQ) }
+// New 构造 RabbitMQ 队列驱动；连接由装配期注入（queue.Config.RabbitMQClient），不来自配置解码。
+func New(cfg queue.Config) (queue.Queue, error) { return NewRabbitMQQueue(cfg) }
+
+// openChannel 是注入内核客户端的 channel 打开点，测试可替换以断言声明/消费/确认路径。
+var openChannel = func(client *rabbitmqclient.Client) (RabbitMQChannel, error) {
+	return client.Channel()
+}
 
 // RabbitMQChannel 抽象 amqp.Channel 的消息收发能力，便于测试注入
 type RabbitMQChannel interface {
+	QueueDeclare(name string, durable, autoDelete, exclusive, noWait bool, args amqp.Table) (amqp.Queue, error)
 	PublishWithContext(ctx context.Context, exchange, key string, mandatory, immediate bool, msg amqp.Publishing) error
 	Consume(queue, consumer string, autoAck, exclusive, noLocal, noWait bool, args amqp.Table) (<-chan amqp.Delivery, error)
 }
@@ -29,8 +37,8 @@ type RabbitMQChannel interface {
 // 消费采用 at-least-once：autoAck=false，Consume 取到 delivery 后按 token 登记，
 // 处理成功 Ack 确认、失败 Nack(requeue) 重新入队；worker 崩溃时连接关闭，
 // 未确认的 delivery 由 broker 自动重投。
+// 连接与 channel 归内核 rabbitmqclient 所有，由 app.Container Stop 统一关闭。
 type RabbitMQQueue struct {
-	conn    *amqp.Connection
 	channel RabbitMQChannel
 	queue   string
 	msgs    <-chan amqp.Delivery // 构造时建立的一次性 consumer 订阅
@@ -39,31 +47,30 @@ type RabbitMQQueue struct {
 	inFlight map[string]amqp.Delivery // token -> 未确认 delivery
 }
 
-// NewRabbitMQQueue 创建 RabbitMQ 队列
-func NewRabbitMQQueue(cfg queue.RabbitMQConfig) (*RabbitMQQueue, error) {
-	conn, err := amqp.Dial(cfg.URL)
-	if err != nil {
-		return nil, fmt.Errorf("dial rabbitmq: %w", err)
+// NewRabbitMQQueue 创建 RabbitMQ 队列；channel 由注入的内核 RabbitMQ 客户端打开。
+func NewRabbitMQQueue(cfg queue.Config) (*RabbitMQQueue, error) {
+	client, ok := cfg.RabbitMQClient.(*rabbitmqclient.Client)
+	if !ok || client == nil {
+		return nil, errors.New("queue: rabbitmq client is not available")
 	}
-	ch, err := conn.Channel()
+	ch, err := openChannel(client)
 	if err != nil {
 		return nil, fmt.Errorf("open channel: %w", err)
 	}
-	_, err = ch.QueueDeclare(cfg.QueueName, true, false, false, false, nil)
+	_, err = ch.QueueDeclare(cfg.RabbitMQ.QueueName, true, false, false, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("declare queue: %w", err)
 	}
 	// autoAck=false：消费后需显式 Ack/Nack，配合可见性重投实现 at-least-once。
 	// 构造时建立一次 Consume 订阅并持有 delivery channel，
 	// 避免 Consume 每次调用都新建 broker consumer 累积泄漏配额。
-	msgs, err := ch.Consume(cfg.QueueName, "", false, false, false, false, nil)
+	msgs, err := ch.Consume(cfg.RabbitMQ.QueueName, "", false, false, false, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("consume: %w", err)
 	}
 	return &RabbitMQQueue{
-		conn:     conn,
 		channel:  ch,
-		queue:    cfg.QueueName,
+		queue:    cfg.RabbitMQ.QueueName,
 		msgs:     msgs,
 		inFlight: make(map[string]amqp.Delivery),
 	}, nil

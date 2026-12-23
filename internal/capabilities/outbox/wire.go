@@ -8,6 +8,8 @@ import (
 	"jimu/internal/contract"
 	"jimu/internal/platform/event"
 	"jimu/internal/platform/logger"
+
+	"gorm.io/gorm"
 )
 
 // Wire 装配 outbox 能力：构造事件存储与发布器，把 *Outbox 暴露为端口供 user/auth 写入
@@ -17,11 +19,12 @@ import (
 // publisher=mq：通过 queue 提供的惰性工厂构造客户端与 worker，配置或 broker 错误
 // 在装配期失败。
 func Wire(ctx *assembly.Context) (contract.Module, error) {
+	db, _ := ctx.DB().(*gorm.DB)
 	cfg := assembly.MustSection[*Config](ctx, ConfigKey)
 	if cfg == nil {
 		cfg = &Config{}
 	}
-	outboxStore := NewMySQLStore(ctx.DB())
+	outboxStore := NewMySQLStore(db)
 	var factory contract.OutboxMQFactory
 	if cfg.UsesMQ() {
 		factory, _ = ctx.Port(contract.OutboxMQPortName).(contract.OutboxMQFactory)
@@ -44,7 +47,7 @@ func Wire(ctx *assembly.Context) (contract.Module, error) {
 	}}); err != nil {
 		return nil, err
 	}
-	if job, ok := newOutboxRetentionJob(ctx.DB(), cfg.Retention, ctx.Logger()); ok {
+	if job, ok := newOutboxRetentionJob(db, cfg.Retention, ctx.Logger()); ok {
 		if err := ctx.RegisterJob(job); err != nil {
 			return nil, err
 		}

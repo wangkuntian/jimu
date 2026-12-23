@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"jimu/internal/capabilities/queue"
+	"jimu/internal/config"
+	"jimu/internal/platform/rabbitmqclient"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
@@ -19,10 +21,17 @@ func TestRabbitMQQueueImplementsInterfaces(t *testing.T) {
 	var _ queue.Consumer = (*RabbitMQQueue)(nil)
 }
 
-// fakeRabbitMQChannel 内存假 channel，记录发布的消息并返回预设 delivery
+// fakeRabbitMQChannel 内存假 channel，记录队列声明/消费与发布的消息并返回预设 delivery
 type fakeRabbitMQChannel struct {
-	published  []amqp.Publishing
-	deliveries chan amqp.Delivery
+	declaredQueues []string
+	consumedQueues []string
+	published      []amqp.Publishing
+	deliveries     chan amqp.Delivery
+}
+
+func (f *fakeRabbitMQChannel) QueueDeclare(name string, _, _, _, _ bool, _ amqp.Table) (amqp.Queue, error) {
+	f.declaredQueues = append(f.declaredQueues, name)
+	return amqp.Queue{Name: name}, nil
 }
 
 func (f *fakeRabbitMQChannel) PublishWithContext(_ context.Context, _ string, _ string, _ bool, _ bool, msg amqp.Publishing) error {
@@ -30,7 +39,8 @@ func (f *fakeRabbitMQChannel) PublishWithContext(_ context.Context, _ string, _ 
 	return nil
 }
 
-func (f *fakeRabbitMQChannel) Consume(_ string, _ string, _ bool, _ bool, _ bool, _ bool, _ amqp.Table) (<-chan amqp.Delivery, error) {
+func (f *fakeRabbitMQChannel) Consume(queue, _ string, _, _, _, _ bool, _ amqp.Table) (<-chan amqp.Delivery, error) {
+	f.consumedQueues = append(f.consumedQueues, queue)
 	return f.deliveries, nil
 }
 
@@ -54,6 +64,44 @@ func (f *fakeAcknowledger) Nack(tag uint64, _ bool, _ bool) error {
 func (f *fakeAcknowledger) Reject(tag uint64, _ bool) error {
 	f.rejects = append(f.rejects, tag)
 	return nil
+}
+
+func TestRabbitMQQueueRequiresInjectedClient(t *testing.T) {
+	_, err := New(queue.Config{})
+	require.ErrorContains(t, err, "rabbitmq client")
+
+	_, err = New(queue.Config{RabbitMQClient: "wrong-type"})
+	require.ErrorContains(t, err, "rabbitmq client")
+}
+
+func TestRabbitMQQueueUsesInjectedChannel(t *testing.T) {
+	client := rabbitmqclient.NewForTest(config.RabbitMQConfig{URL: "amqp://guest:guest@localhost:5672/"})
+	ch := &fakeRabbitMQChannel{deliveries: make(chan amqp.Delivery, 1)}
+	orig := openChannel
+	t.Cleanup(func() { openChannel = orig })
+	openChannel = func(got *rabbitmqclient.Client) (RabbitMQChannel, error) {
+		require.Same(t, client, got)
+		return ch, nil
+	}
+
+	q, err := New(queue.Config{
+		RabbitMQClient: client,
+		RabbitMQ:       queue.RabbitMQConfig{QueueName: "injected-queue"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"injected-queue"}, ch.declaredQueues, "应通过注入 channel 声明队列")
+	require.Equal(t, []string{"injected-queue"}, ch.consumedQueues, "应通过注入 channel 建立订阅")
+
+	job := &queue.JobData{ID: 5, Type: "test", Payload: `{"x":1}`}
+	require.NoError(t, q.Submit(context.Background(), job))
+	require.Len(t, ch.published, 1)
+
+	ack := &fakeAcknowledger{}
+	ch.deliveries <- amqp.Delivery{Body: ch.published[0].Body, DeliveryTag: 7, Acknowledger: ack}
+	consumed, err := q.(queue.Consumer).Consume(context.Background(), 100*time.Millisecond)
+	require.NoError(t, err)
+	require.NoError(t, q.(queue.Consumer).Ack(context.Background(), consumed))
+	require.Equal(t, []uint64{7}, ack.acks)
 }
 
 func newTestRabbitQueue(t *testing.T) (*RabbitMQQueue, *fakeRabbitMQChannel) {

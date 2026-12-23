@@ -17,6 +17,15 @@ data:
   REDIS_ADDR: {{ .Values.redis.addr | quote }}
   REDIS_DB: {{ .Values.redis.db | quote }}
   {{- end }}
+  {{- if .Values.kafka }}
+  KAFKA_BROKERS: {{ join "," .Values.kafka.brokers | quote }}
+  {{- end }}
+  {{- if .Values.s3 }}
+  S3_ENDPOINT: {{ .Values.s3.endpoint | quote }}
+  S3_REGION: {{ .Values.s3.region | quote }}
+  S3_BUCKET: {{ .Values.s3.bucket | quote }}
+  S3_PATH_STYLE: {{ .Values.s3.pathStyle | quote }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -155,4 +164,20 @@ data:
       write_timeout_sec: {{ .Values.redis.writeTimeoutSec }}
       max_retries: {{ .Values.redis.maxRetries }}
       retry_interval_sec: {{ .Values.redis.retryIntervalSec }}
+    {{- end }}
+
+    {{- if .Values.kafka }}
+    kafka:
+      brokers:
+        {{- range .Values.kafka.brokers }}
+        - {{ . | quote }}
+        {{- end }}
+    {{- end }}
+
+    {{- if .Values.s3 }}
+    s3:
+      endpoint: {{ .Values.s3.endpoint | quote }}
+      region: {{ .Values.s3.region | quote }}
+      bucket: {{ .Values.s3.bucket | quote }}
+      path_style: {{ .Values.s3.pathStyle }}
     {{- end }}

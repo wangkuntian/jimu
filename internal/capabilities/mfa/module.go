@@ -51,14 +51,14 @@ var migrationsFS embed.FS
 
 // Descriptor 声明 mfa 能力的静态描述。
 var Descriptor = contract.Descriptor{
-	Name:            "mfa",
-	Requires:        []string{"user"},
-	SoftRequires:    []string{"auth"},
-	Migrations:      migrationsFS,
-	Owns:            []string{"user_mfa", "trusted_devices"},
-	Mount:           contract.MountSelfManaged,
-	RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-	Provides:        []contract.ProvidedPort{{Name: PortName}},
+	Name:         "mfa",
+	Requires:     []string{"user"},
+	SoftRequires: []string{"auth"},
+	Migrations:   migrationsFS,
+	Owns:         []string{"user_mfa", "trusted_devices"},
+	Mount:        contract.MountSelfManaged,
+	BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+	Provides:     []contract.ProvidedPort{{Name: PortName}},
 	Consumes: []contract.ConsumedPort{
 		{Name: contract.UserinfoPortName},
 		{Name: contract.TenantInfoPortName},

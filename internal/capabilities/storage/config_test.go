@@ -31,26 +31,18 @@ func TestConfigKeyIsStable(t *testing.T) {
 	assert.Equal(t, "storage", ConfigKey, "对外配置键不得变化")
 }
 
-func TestLoadMapsS3Fields(t *testing.T) {
+func TestLoadDoesNotDecodeKernelClient(t *testing.T) {
 	v := yamlSectionDecoder(t, `
 storage:
   type: "oss"
-  endpoint: "oss-cn-hangzhou.aliyuncs.com"
-  region: "cn-hangzhou"
-  bucket: "my-bucket"
-  access_key: "ak"
-  secret_key: "sk"
-  path_style: true
+  endpoint: "ignored-after-kernel-split"
+  bucket: "ignored-after-kernel-split"
+  s3_client: "must-not-decode"
 `)
 	cfg, err := Load(v)
 	require.NoError(t, err)
-	assert.Equal(t, StorageType("oss"), cfg.Type)
-	assert.Equal(t, "oss-cn-hangzhou.aliyuncs.com", cfg.Endpoint)
-	assert.Equal(t, "my-bucket", cfg.Bucket)
-	assert.Equal(t, "cn-hangzhou", cfg.Region)
-	assert.True(t, cfg.PathStyle)
-	assert.Equal(t, "ak", cfg.AccessKey)
-	assert.Equal(t, "sk", cfg.SecretKey)
+	assert.Equal(t, StorageTypeOSS, cfg.Type)
+	assert.Nil(t, cfg.S3Client, "内核 S3 客户端只能由装配期注入，不得来自 YAML")
 }
 
 func TestLoadMapsLocalFields(t *testing.T) {

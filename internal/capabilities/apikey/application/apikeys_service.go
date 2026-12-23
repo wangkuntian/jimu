@@ -8,7 +8,7 @@ import (
 	"time"
 
 	apikeydomain "jimu/internal/capabilities/apikey/domain"
-	"jimu/internal/platform/tenant"
+	"jimu/internal/platform/tenantctx"
 	apperrors "jimu/internal/shared/errors"
 )
 
@@ -31,14 +31,14 @@ func NewAdminAPIKeyService(repo apikeydomain.APIKeyRepository) *AdminAPIKeyServi
 	return &AdminAPIKeyService{repo: repo}
 }
 
-// tenantVisible 判断资源归属租户对上下文租户是否可见（见 platform/tenant.Visible）。
+// tenantVisible 判断资源归属租户对上下文租户是否可见（见 platform/tenantctx.Visible）。
 func tenantVisible(resourceTenant, ctxTenant uint64) bool {
-	return tenant.Visible(resourceTenant, ctxTenant)
+	return tenantctx.Visible(resourceTenant, ctxTenant)
 }
 
 // ListKeys 获取 API Key 列表（按上下文租户过滤；0=平台级视角不过滤）
 func (s *AdminAPIKeyService) ListKeys(ctx context.Context, offset, limit int) ([]apikeydomain.APIKey, int64, error) {
-	return s.repo.List(ctx, tenant.FromContext(ctx), offset, limit)
+	return s.repo.List(ctx, tenantctx.FromContext(ctx), offset, limit)
 }
 
 // CreateKeyInput 创建 API Key 输入
@@ -55,9 +55,9 @@ func (s *AdminAPIKeyService) CreateKey(ctx context.Context, input CreateKeyInput
 		return "", nil, apperrors.New(apperrors.CodeInvalidParam, "name is required")
 	}
 	if s.quota != nil {
-		tenantID := tenant.FromContext(ctx)
+		tenantID := tenantctx.FromContext(ctx)
 		if tenantID == 0 {
-			tenantID = tenant.DefaultTenantID
+			tenantID = tenantctx.DefaultTenantID
 		}
 		if err := s.quota.CheckAPIKeyQuota(ctx, tenantID); err != nil {
 			return "", nil, err
@@ -77,9 +77,9 @@ func (s *AdminAPIKeyService) CreateKey(ctx context.Context, input CreateKeyInput
 	}
 
 	// 新 Key 归属创建者所在租户；上下文无租户（平台级/旧 token）时归默认租户
-	tenantID := tenant.FromContext(ctx)
+	tenantID := tenantctx.FromContext(ctx)
 	if tenantID == 0 {
-		tenantID = tenant.DefaultTenantID
+		tenantID = tenantctx.DefaultTenantID
 	}
 
 	key := &apikeydomain.APIKey{
@@ -107,7 +107,7 @@ func (s *AdminAPIKeyService) GetKey(ctx context.Context, id uint64) (*apikeydoma
 	if err != nil {
 		return nil, err
 	}
-	if !tenantVisible(key.TenantID, tenant.FromContext(ctx)) {
+	if !tenantVisible(key.TenantID, tenantctx.FromContext(ctx)) {
 		return nil, apperrors.New(apperrors.CodeNotFound, "api key not found")
 	}
 	return key, nil
@@ -119,7 +119,7 @@ func (s *AdminAPIKeyService) RevokeKey(ctx context.Context, id uint64) error {
 	if err != nil {
 		return err
 	}
-	if !tenantVisible(key.TenantID, tenant.FromContext(ctx)) {
+	if !tenantVisible(key.TenantID, tenantctx.FromContext(ctx)) {
 		return apperrors.New(apperrors.CodeNotFound, "api key not found")
 	}
 	return s.repo.Delete(ctx, id)

@@ -2,12 +2,12 @@ package authz
 
 import (
 	"context"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"jimu/internal/contract"
+	"jimu/internal/contract/metadata"
+	"jimu/internal/platform/authz/enforcer"
 	"jimu/internal/shared/errors"
 	"jimu/internal/shared/response"
 
@@ -29,7 +29,7 @@ type RoleIdentity struct {
 }
 
 func RoleSubject(roleID uint64) string {
-	return "role:" + strconv.FormatUint(roleID, 10)
+	return enforcer.RoleSubject(roleID)
 }
 
 type AuthorizationStore interface {

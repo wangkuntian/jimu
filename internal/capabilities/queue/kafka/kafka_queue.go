@@ -4,19 +4,29 @@ package kafka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 
 	"jimu/internal/capabilities/queue"
+	"jimu/internal/platform/kafkaclient"
 
 	"github.com/segmentio/kafka-go"
 )
 
 func init() { queue.Register(queue.TypeKafka, New) }
 
-// New 构造 Kafka 队列驱动（构造会连 broker，仅在 outbox.publisher=mq 时装配）。
-func New(cfg queue.Config) (queue.Queue, error) { return NewKafkaQueue(cfg.Kafka) }
+// New 构造 Kafka 队列驱动；连接由装配期注入（queue.Config.KafkaClient），不来自配置解码。
+func New(cfg queue.Config) (queue.Queue, error) { return NewKafkaQueue(cfg) }
+
+// 测试可替换 writer/reader 工厂，生产路径直接使用注入的 kafkaclient。
+var (
+	newKafkaWriter = func(c *kafkaclient.Client, topic string) KafkaMessageWriter { return c.NewWriter(topic) }
+	newKafkaReader = func(c *kafkaclient.Client, topic, groupID string) KafkaMessageReader {
+		return c.NewReader(topic, groupID)
+	}
+)
 
 // KafkaMessageWriter 抽象 kafka.Writer 写消息能力，便于测试注入
 type KafkaMessageWriter interface {
@@ -42,24 +52,20 @@ type KafkaQueue struct {
 	inFlight map[uint64]kafka.Message // jobID -> 未提交 offset 的消息
 }
 
-// NewKafkaQueue 创建 Kafka 队列
-func NewKafkaQueue(cfg queue.KafkaConfig) (*KafkaQueue, error) {
-	if len(cfg.Brokers) == 0 || cfg.Topic == "" {
-		return nil, fmt.Errorf("kafka brokers and topic required")
+// NewKafkaQueue 创建 Kafka 队列；writer/reader 由内核 Kafka 客户端构造。
+func NewKafkaQueue(cfg queue.Config) (*KafkaQueue, error) {
+	client, ok := cfg.KafkaClient.(*kafkaclient.Client)
+	if !ok || client == nil {
+		return nil, errors.New("queue: kafka client is not available")
 	}
-	w := &kafka.Writer{
-		Addr:         kafka.TCP(cfg.Brokers...),
-		Topic:        cfg.Topic,
-		Balancer:     &kafka.Hash{},
-		RequiredAcks: kafka.RequireAll,
+	if cfg.Kafka.Topic == "" {
+		return nil, fmt.Errorf("kafka topic required")
 	}
-	r := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:  cfg.Brokers,
-		GroupID:  cfg.GroupID,
-		Topic:    cfg.Topic,
-		MinBytes: 1,
-		MaxBytes: 10e6,
-	})
+	w := newKafkaWriter(client, cfg.Kafka.Topic)
+	r := newKafkaReader(client, cfg.Kafka.Topic, cfg.Kafka.GroupID)
+	if w == nil || r == nil {
+		return nil, errors.New("queue: kafka client is closed")
+	}
 	return &KafkaQueue{
 		writer:   w,
 		reader:   r,

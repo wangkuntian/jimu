@@ -59,6 +59,12 @@ func (l *Logger) WithContext(ctx context.Context) *Logger {
 	return l
 }
 
+// Nop 返回丢弃全部输出的 Logger，供试运行等不应产生日志副作用的场景使用。
+func Nop() *Logger {
+	level := zap.NewAtomicLevel()
+	return &Logger{zap.NewNop().Sugar(), &level}
+}
+
 // New 创建 Logger。extraCores 为附加输出（如 OpenObserve OTLP 日志通道），
 // 与本地输出并行写入；附加 core 的失败不影响主链路。
 func New(cfg config.LogConfig, extraCores ...zapcore.Core) *Logger {

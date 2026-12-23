@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"jimu/internal/capabilities/apikey"
 	"jimu/internal/capabilities/apikey/application"
 	"jimu/internal/capabilities/apikey/domain"
 	"jimu/internal/capabilities/apikey/infrastructure"
@@ -97,7 +96,7 @@ func newIssueCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "key name (required)")
-	cmd.Flags().StringVar(&scopes, "scopes", apikey.ScopeProtected, "comma separated scopes")
+	cmd.Flags().StringVar(&scopes, "scopes", domain.ScopeProtected, "comma separated scopes")
 	cmd.Flags().IntVar(&expiresIn, "expires-days", 0, "expire after N days (0 = never)")
 	cmd.Flags().Uint64Var(&createdBy, "created-by", 0, "creator user id (0 = unset)")
 	return cmd

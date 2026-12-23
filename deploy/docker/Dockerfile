@@ -20,10 +20,12 @@ ARG PROFILE=full
 # 捕获工具打印的 overlay JSON 路径（busybox ash 支持 $(...)）；赋值语句的退出码就是命令替换的
 # 退出码，形态名非法时构建失败 —— 若直接写进 go build 的 -overlay=，失败只会留下空的 overlay，
 # 镜像会**静默按 full 构建**。产物按形态隔离在 .overlay/<profile>/。
-RUN OVERLAY="$(go run ./tools/profileoverlay "${PROFILE}")" && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -overlay="$OVERLAY" -o server ./cmd/server
-RUN OVERLAY="$(go run ./tools/profileoverlay "${PROFILE}")" && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -overlay="$OVERLAY" -o jimu ./cmd/cli
+RUN OVERLAY="$(go -C tools run ./profileoverlay "${PROFILE}")" && \
+    TAGS="$(go -C tools run ./profileoverlay -tags "${PROFILE}")" && \
+    CGO_ENABLED=0 GOOS=linux go build -tags="$TAGS" -ldflags="-w -s" -overlay="$OVERLAY" -o server ./cmd/server
+RUN OVERLAY="$(go -C tools run ./profileoverlay "${PROFILE}")" && \
+    TAGS="$(go -C tools run ./profileoverlay -tags "${PROFILE}")" && \
+    CGO_ENABLED=0 GOOS=linux go -C tools build -tags="$TAGS" -ldflags="-w -s" -overlay="$OVERLAY" -o /app/jimu ./cmd/cli
 
 # Runtime stage
 FROM alpine:3.25.0

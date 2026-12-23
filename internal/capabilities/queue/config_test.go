@@ -90,12 +90,10 @@ func TestLoadMapsYAMLKeys(t *testing.T) {
 queue:
   type: "kafka"
   kafka:
-    brokers: ["kafka:9092"]
     topic: "jimu"
     group_id: "g1"
     max_retry: 3
   rabbitmq:
-    url: "amqp://guest:guest@rabbitmq:5672/"
     queue: "jimu-q"
     exchange: "jimu-x"
   retention:
@@ -109,11 +107,9 @@ queue:
 	cfg, err := loadQueue(viperSection{v: v})
 	require.NoError(t, err)
 	assert.Equal(t, TypeKafka, cfg.Type)
-	assert.Equal(t, []string{"kafka:9092"}, cfg.Kafka.Brokers)
 	assert.Equal(t, "jimu", cfg.Kafka.Topic)
 	assert.Equal(t, "g1", cfg.Kafka.GroupID)
 	assert.Equal(t, 3, cfg.Kafka.MaxRetry)
-	assert.Equal(t, "amqp://guest:guest@rabbitmq:5672/", cfg.RabbitMQ.URL)
 	assert.Equal(t, "jimu-q", cfg.RabbitMQ.QueueName, "YAML 键沿用 queue")
 	assert.Equal(t, "jimu-x", cfg.RabbitMQ.Exchange)
 	assert.True(t, cfg.Retention.Enabled)

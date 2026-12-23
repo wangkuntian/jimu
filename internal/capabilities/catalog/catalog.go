@@ -73,11 +73,11 @@ func All() []contract.Descriptor {
 		out[i].Consumes = append([]contract.ConsumedPort(nil), d.Consumes...)
 		out[i].DriverSpecs = append([]contract.DriverSpec(nil), d.DriverSpecs...)
 		for j := range out[i].DriverSpecs {
-			out[i].DriverSpecs[j].RuntimeServices = append([]contract.RuntimeService(nil), d.DriverSpecs[j].RuntimeServices...)
+			out[i].DriverSpecs[j].BaseServices = append([]contract.BaseService(nil), d.DriverSpecs[j].BaseServices...)
 		}
 		out[i].Owns = append([]string(nil), d.Owns...)
 		out[i].MigrationSchemaDeps = append([]string(nil), d.MigrationSchemaDeps...)
-		out[i].RuntimeServices = append([]contract.RuntimeService(nil), d.RuntimeServices...)
+		out[i].BaseServices = append([]contract.BaseService(nil), d.BaseServices...)
 		out[i].Permissions = append([]contract.Permission(nil), d.Permissions...)
 		out[i].Configs = append([]contract.ConfigSpec(nil), d.Configs...)
 	}

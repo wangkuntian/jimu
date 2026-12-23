@@ -72,6 +72,23 @@ redis:
     max_failures: 5         # 连续失败阈值
     reset_timeout_sec: 10   # 冷却时间（秒）
 
+# Kafka 内核配置（队列驱动 queue:kafka 使用；可通过 KAFKA_BROKERS 覆盖）
+kafka:
+  brokers: ["kafka:9092"]   # broker 列表（逗号分隔环境变量 KAFKA_BROKERS）
+
+# RabbitMQ 内核配置（队列驱动 queue:rabbitmq 使用；可通过 RABBITMQ_URL 覆盖）
+rabbitmq:
+  url: "amqp://guest:guest@rabbitmq:5672/"  # AMQP 连接串；生产通过 RABBITMQ_URL 注入
+
+# S3 兼容对象存储内核配置（存储驱动 storage:s3 使用；各字段可由 S3_* 环境变量覆盖）
+s3:
+  endpoint: "http://s3:9000"  # 对象存储端点（S3 兼容服务）
+  region: "us-east-1"            # 区域
+  bucket: "jimu"                 # 存储桶名称
+  access_key: "minioadmin"       # 访问密钥（生产通过 S3_ACCESS_KEY 注入）
+  secret_key: "minioadmin"       # 密钥（生产通过 S3_SECRET_KEY 注入）
+  path_style: true               # 路径风格（MinIO 必须 true）
+
 # 限流维度（全局 IP 令牌桶见 server.rate_limit_*）
 ratelimit:
   tenant:                   # 租户维度（Redis 滑动窗口；平台级视角 tid=0 跳过）
@@ -162,13 +179,7 @@ storage:
   type: "local"           # 可选: local, s3, oss, minio
   base_dir: "storage"     # 本地存储目录
   base_url: "/files"      # 访问 URL 前缀
-  # endpoint/bucket/access_key/secret_key 用于 s3/oss/minio（本地存储不用）
-  endpoint: ""            # 例如 oss-cn-hangzhou.aliyuncs.com（oss）、http://localhost:9000（minio）
-  region: ""              # 例如 us-east-1（s3）
-  bucket: ""              # 存储桶名称
-  access_key: ""          # 访问密钥
-  secret_key: ""          # 密钥（生产建议环境变量注入）
-  path_style: false       # 路径风格（minio 必须 true）
+  # s3/oss/minio 的连接参数统一来自顶层 s3 段（内核 s3 基础服务）
 
 # 文件上传安全配置
 upload:
@@ -187,14 +198,12 @@ dataops:
 
 queue:
   type: "redis"           # 队列类型：redis, kafka, rabbitmq
-  # Kafka 队列配置（type=kafka 时使用；容器接线由后续 Plan 2 实现）
+  # Kafka 队列配置（type=kafka 时使用；broker 见顶层 kafka 段）
   kafka:
-    brokers: ["127.0.0.1:9092"]
     topic: "jimu-jobs"
     group_id: "jimu-workers"
-  # RabbitMQ 队列配置（type=rabbitmq 时使用；容器接线由后续 Plan 2 实现）
+  # RabbitMQ 队列配置（type=rabbitmq 时使用；连接信息见顶层 rabbitmq 段）
   rabbitmq:
-    url: "amqp://guest:guest@127.0.0.1:5672/"
     queue: "jimu-jobs"
     exchange: ""
   retention:

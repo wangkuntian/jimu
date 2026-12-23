@@ -4,14 +4,42 @@ import (
 	stderrors "errors"
 	"fmt"
 
-	"jimu/internal/contract"
+	contract "jimu/internal/contract/metadata"
 	"jimu/internal/platform/seedmodel"
-	"jimu/internal/platform/tenant"
+	"jimu/internal/platform/tenantid"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 )
+
+// seedSchemaTables 是 RunSeed 写入的表；缺任何一张都说明迁移尚未执行或本形态
+// 没有携带这些 schema，启动期结构性种子必须跳过而不是让服务崩溃。
+var seedSchemaTables = []string{
+	"tenants",
+	"tenant_plans",
+	"permissions",
+	"roles",
+	"role_permissions",
+	"users",
+	"user_roles",
+}
+
+// MissingSeedSchema 返回结构性种子所需但当前数据库缺失的表（按固定顺序）。
+// 使用 Discard logger：启动早于迁移是允许时序，不应渲染成 db query error。
+func MissingSeedSchema(db *gorm.DB) []string {
+	if db == nil {
+		return append([]string(nil), seedSchemaTables...)
+	}
+	probe := db.Session(&gorm.Session{Logger: gormlogger.Discard})
+	missing := make([]string, 0, len(seedSchemaTables))
+	for _, table := range seedSchemaTables {
+		if !probe.Migrator().HasTable(table) {
+			missing = append(missing, table)
+		}
+	}
+	return missing
+}
 
 // RunSeed 插入初始数据
 // 管理员密码优先从 ADMIN_PASSWORD_FILE 读取，回退到 ADMIN_PASSWORD 环境变量
@@ -27,7 +55,7 @@ func RunSeed(db *gorm.DB, caps []contract.Descriptor) error {
 
 	return db.Transaction(func(tx *gorm.DB) error {
 		// 0. 确保默认租户存在（迁移 005 已写入；此处兜底，如跳过迁移直接 seed）
-		defaultTenant := seedmodel.Tenant{ID: tenant.DefaultTenantID, Code: "default", Name: "默认租户", Status: 1}
+		defaultTenant := seedmodel.Tenant{ID: tenantid.DefaultTenantID, Code: "default", Name: "默认租户", Status: 1}
 		if err := tx.Where("code = ?", defaultTenant.Code).FirstOrCreate(&defaultTenant).Error; err != nil {
 			return fmt.Errorf("seed default tenant failed: %w", err)
 		}
@@ -61,7 +89,7 @@ func RunSeed(db *gorm.DB, caps []contract.Descriptor) error {
 		// 3. 幂等创建平台系统角色。
 		platformRoles := make(map[string]*seedmodel.Role, len(contract.PlatformSystemRoles()))
 		for _, spec := range contract.PlatformSystemRoles() {
-			role, err := ensureSystemRole(tx, tenant.DefaultTenantID, spec)
+			role, err := ensureSystemRole(tx, tenantid.DefaultTenantID, spec)
 			if err != nil {
 				return fmt.Errorf("seed system role %s failed: %w", spec.Code, err)
 			}
@@ -97,7 +125,7 @@ func RunSeed(db *gorm.DB, caps []contract.Descriptor) error {
 				Username: "admin",
 				Password: string(hashedPassword),
 				Status:   1,
-				TenantID: tenant.DefaultTenantID,
+				TenantID: tenantid.DefaultTenantID,
 			}
 			if err := tx.Create(&adminUser).Error; err != nil {
 				return fmt.Errorf("seed admin user failed: %w", err)

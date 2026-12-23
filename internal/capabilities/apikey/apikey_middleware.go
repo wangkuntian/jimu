@@ -1,6 +1,7 @@
 package apikey
 
 import (
+	apikeydomain "jimu/internal/capabilities/apikey/domain"
 	identity "jimu/internal/platform/identity"
 	"jimu/internal/platform/tenant"
 	"jimu/internal/shared/errors"
@@ -14,7 +15,7 @@ const APIKeyHeader = "X-API-Key"
 
 // ScopeProtected 受保护路由（受保护挂载点的全部能力）要求的最小 scope：
 // 无 auth 组合没有会话，服务密钥需显式携带它（"*" 视为全权，见 APIKey.HasScope）。
-const ScopeProtected = "api:access"
+const ScopeProtected = apikeydomain.ScopeProtected
 
 // APIKeyAuthMiddleware API Key 认证中间件（服务/机器间调用）
 // 验证 X-API-Key 头，通过后把 APIKey 注入 context（APIKeyFromContext 读取），

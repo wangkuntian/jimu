@@ -12,12 +12,14 @@ import (
 	"testing"
 
 	"jimu/internal/capabilities/storage"
+	"jimu/internal/config"
+	"jimu/internal/platform/s3client"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// newMockS3Storage 起 httptest mock S3（path style），返回连向它的 S3Storage
+// newMockS3Storage 起 httptest mock S3（path style），返回经内核客户端注入的 S3Storage
 func newMockS3Storage(t *testing.T) *S3Storage {
 	t.Helper()
 	var mu sync.Mutex
@@ -67,15 +69,19 @@ func newMockS3Storage(t *testing.T) *S3Storage {
 	}))
 	t.Cleanup(srv.Close)
 
-	cfg := storage.Config{
-		Type:      storage.StorageTypeMinIO,
+	client, err := s3client.ConnectWithRetry(config.S3Config{
 		Bucket:    "b",
 		AccessKey: "ak",
 		SecretKey: "sk",
 		Region:    "us-east-1",
 		Endpoint:  srv.URL,
-	}
-	s, err := newS3CompatibleStorage(cfg, false)
+		PathStyle: true,
+	}, nil)
+	require.NoError(t, err)
+	s, err := storage.New(storage.Config{
+		Type:     storage.StorageTypeMinIO,
+		S3Client: client,
+	})
 	require.NoError(t, err)
 	return s.(*S3Storage)
 }

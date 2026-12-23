@@ -7,12 +7,15 @@ import (
 	"jimu/internal/capabilities/dataops/exporter"
 	"jimu/internal/capabilities/dataops/importer"
 	"jimu/internal/contract"
+
+	"gorm.io/gorm"
 )
 
 // Wire 装配数据导入导出能力：返回用户导入管理端模块（/api/v1/admin/users/import*）。
 func Wire(ctx *assembly.Context) (contract.Module, error) {
+	db, _ := ctx.DB().(*gorm.DB)
 	cfg := assembly.MustSectionValue[Config](ctx, ConfigKey)
-	if job, ok := newDataopsRetentionJob(ctx.DB(), cfg.Retention, ctx.Logger()); ok {
+	if job, ok := newDataopsRetentionJob(db, cfg.Retention, ctx.Logger()); ok {
 		if err := ctx.RegisterJob(job); err != nil {
 			return nil, err
 		}
@@ -21,7 +24,7 @@ func Wire(ctx *assembly.Context) (contract.Module, error) {
 	// 值渲染为标量字符串（logcheck R4 禁 slice）；key 取标准词汇表（names）以避免 R3 告警。
 	ctx.Logger().Infow("dataops import formats compiled", "names", formatNames(importer.RegisteredFormats()))
 	ctx.Logger().Infow("dataops export formats compiled", "names", formatNames(exporter.RegisteredFormats()))
-	return New(ctx.DB()), nil
+	return New(db), nil
 }
 
 // formatNames 把格式清单渲染为逗号分隔字符串；日志字段必须是标量（日志调用规范禁 slice）。
