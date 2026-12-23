@@ -32,9 +32,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ .Release.Name }}-config
-            {{- if .Values.db }}
+            {{- if or .Values.db .Values.rabbitmq .Values.s3 }}
             - secretRef:
-                name: {{ .Values.db.existingSecret }}
+                name: {{ include "jimu.existingSecret" . }}
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}

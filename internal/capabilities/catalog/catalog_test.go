@@ -25,17 +25,17 @@ func withEntries(t *testing.T, ds ...contract.Descriptor) {
 // TestCatalogMigrationsShape 单独按"有无迁移"钉住。
 func fixture() []contract.Descriptor {
 	return []contract.Descriptor{
-		{Name: "cache", Mount: contract.MountProtected,
+		{Name: "cache", Mount: contract.MountNone,
 			Drivers:  []string{"redis", "memory"},
 			Provides: []contract.ProvidedPort{{Name: "cache"}},
 			DriverSpecs: []contract.DriverSpec{
-				{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
+				{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
 				{Name: "memory"},
 			}},
 		{Name: "user", SoftRequires: []string{"access", "tenant"},
 			Owns: []string{"users"}, Mount: contract.MountProtected,
 			MigrationSchemaDeps: []string{"tenant"},
-			RuntimeServices:     []contract.RuntimeService{contract.RuntimeServiceMySQL},
+			BaseServices:        []contract.BaseService{contract.BaseServiceDatabase},
 			Provides:            []contract.ProvidedPort{{Name: "user.info"}, {Name: "user.account"}},
 			Consumes: []contract.ConsumedPort{
 				{Name: "access"},
@@ -46,8 +46,8 @@ func fixture() []contract.Descriptor {
 		{Name: "access", Requires: []string{"user"}, SoftRequires: []string{"tenant"},
 			Owns:  []string{"roles", "permissions", "role_permissions", "user_roles"},
 			Mount: contract.MountProtected, MigrationSchemaDeps: []string{"tenant"},
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-			Provides:        []contract.ProvidedPort{{Name: "access"}, {Name: "access.provisioning"}},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+			Provides:     []contract.ProvidedPort{{Name: "access"}, {Name: "access.provisioning"}},
 			Consumes: []contract.ConsumedPort{
 				{Name: "tenant"},
 				{Name: "tenant.info"},
@@ -55,7 +55,7 @@ func fixture() []contract.Descriptor {
 			}},
 		{Name: "tenant", Requires: []string{"user", "access"},
 			Owns: []string{"tenants", "tenant_plans"}, Mount: contract.MountProtected,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
 			Provides: []contract.ProvidedPort{
 				{Name: "tenant"},
 				{Name: "tenant.info"},
@@ -64,8 +64,8 @@ func fixture() []contract.Descriptor {
 			}},
 		{Name: "mfa", Requires: []string{"user"}, SoftRequires: []string{"auth"},
 			Owns: []string{"user_mfa", "trusted_devices"}, Mount: contract.MountSelfManaged,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-			Provides:        []contract.ProvidedPort{{Name: "mfa"}},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+			Provides:     []contract.ProvidedPort{{Name: "mfa"}},
 			Consumes: []contract.ConsumedPort{
 				{Name: "user.info"},
 				{Name: "tenant.info"},
@@ -76,11 +76,11 @@ func fixture() []contract.Descriptor {
 			Mount:        contract.MountSelfManaged,
 			Drivers:      []string{"redis", "memory"},
 			DriverSpecs: []contract.DriverSpec{
-				{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
+				{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
 				{Name: "memory"},
 			},
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-			Provides:        []contract.ProvidedPort{{Name: "auth"}},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+			Provides:     []contract.ProvidedPort{{Name: "auth"}},
 			Consumes: []contract.ConsumedPort{
 				{Name: "user.account", Required: true},
 				{Name: "access.provisioning"},
@@ -98,58 +98,58 @@ func fixture() []contract.Descriptor {
 			ProtectedHTTPMiddleware: contract.ProtectedHTTPMiddlewarePrimary},
 		{Name: "passkey", Requires: []string{"user", "auth"},
 			Owns: []string{"webauthn_credentials"}, Mount: contract.MountSelfManaged,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
 			Consumes: []contract.ConsumedPort{
 				{Name: "auth", Required: true},
 				{Name: "user.info"},
 				{Name: "tenant.info"},
 			}},
 		{Name: "audit", Owns: []string{"audit_logs", "audit_chain_head"}, Mount: contract.MountProtected,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL}},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase}},
 		{Name: "console", Requires: []string{"auth", "access"}, Mount: contract.MountSelfManaged,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL, contract.RuntimeServiceRedis},
-			Consumes:        []contract.ConsumedPort{{Name: "ws"}}},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase, contract.BaseServiceRedis},
+			Consumes:     []contract.ConsumedPort{{Name: "ws"}}},
 		{Name: "oauth", Requires: []string{"auth", "user"},
 			Owns: []string{"user_oauth_bindings"}, Mount: contract.MountPublic,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL, contract.RuntimeServiceRedis},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase, contract.BaseServiceRedis},
 			Consumes: []contract.ConsumedPort{
 				{Name: "user.account", Required: true},
 				{Name: "tenant.info"},
 			}},
 		{Name: "apikey", SoftRequires: []string{"tenant"},
 			Owns: []string{"api_keys"}, Mount: contract.MountProtected,
-			RuntimeServices:         []contract.RuntimeService{contract.RuntimeServiceMySQL},
+			BaseServices:            []contract.BaseService{contract.BaseServiceDatabase},
 			Consumes:                []contract.ConsumedPort{{Name: "tenant"}, {Name: "auth"}},
 			ProtectedHTTPMiddleware: contract.ProtectedHTTPMiddlewareFallback},
 		{Name: "queue", Owns: []string{"jobs", "job_history", "dead_letters", "scheduled_jobs"},
 			Drivers: []string{"redis", "kafka", "rabbitmq"}, Mount: contract.MountProtected,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-			Provides:        []contract.ProvidedPort{{Name: "outbox_mq"}},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+			Provides:     []contract.ProvidedPort{{Name: "outbox_mq"}},
 			DriverSpecs: []contract.DriverSpec{
-				{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
-				{Name: "kafka", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceKafka}},
-				{Name: "rabbitmq", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRabbitMQ}},
+				{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
+				{Name: "kafka", BaseServices: []contract.BaseService{contract.BaseServiceKafka}},
+				{Name: "rabbitmq", BaseServices: []contract.BaseService{contract.BaseServiceRabbitMQ}},
 			}},
 		{Name: "outbox", SoftRequires: []string{"queue"},
-			Owns: []string{"outbox_events"}, Mount: contract.MountProtected,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-			Provides:        []contract.ProvidedPort{{Name: "outbox"}},
-			Consumes:        []contract.ConsumedPort{{Name: "outbox_mq"}}},
+			Owns: []string{"outbox_events"}, Mount: contract.MountNone,
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+			Provides:     []contract.ProvidedPort{{Name: "outbox"}},
+			Consumes:     []contract.ConsumedPort{{Name: "outbox_mq"}}},
 		{Name: "dataops", Owns: []string{"import_jobs"},
 			Drivers: []string{"csv", "excel"}, Mount: contract.MountProtected,
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-			DriverSpecs:     []contract.DriverSpec{{Name: "csv"}, {Name: "excel"}}},
-		{Name: "search", Owns: []string{"search_documents"}, Mount: contract.MountProtected,
-			Drivers:         []string{"mysql", "postgres"},
-			DriverSpecs:     []contract.DriverSpec{{Name: "mysql"}, {Name: "postgres"}},
-			RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL}},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+			DriverSpecs:  []contract.DriverSpec{{Name: "csv"}, {Name: "excel"}}},
+		{Name: "search", Owns: []string{"search_documents"}, Mount: contract.MountNone,
+			Drivers:      []string{"mysql", "postgres"},
+			DriverSpecs:  []contract.DriverSpec{{Name: "mysql"}, {Name: "postgres"}},
+			BaseServices: []contract.BaseService{contract.BaseServiceDatabase}},
 		{Name: "captcha", Mount: contract.MountPublic,
 			SoftRequires: []string{"cache"},
 			Provides:     []contract.ProvidedPort{{Name: "captcha"}},
 			Consumes:     []contract.ConsumedPort{{Name: "cache"}}},
 		{Name: "uploadsec", Mount: contract.MountProtected,
 			Consumes: []contract.ConsumedPort{{Name: "storage"}}},
-		{Name: "breach", Mount: contract.MountProtected,
+		{Name: "breach", Mount: contract.MountNone,
 			Provides: []contract.ProvidedPort{{Name: "breach"}}},
 	}
 }
@@ -202,7 +202,7 @@ func TestAllReturnsDeepCopyOfDrivers(t *testing.T) {
 }
 
 // TestAllReturnsDeepCopyOfCompositionFields conflicts/provides/consumes/driver specs
-// 同样不得暴露清单底层数组（含 DriverSpec.RuntimeServices 的嵌套切片）。
+// 同样不得暴露清单底层数组（含 DriverSpec.BaseServices 的嵌套切片）。
 func TestAllReturnsDeepCopyOfCompositionFields(t *testing.T) {
 	withEntries(t, contract.Descriptor{
 		Name:      "queue",
@@ -211,7 +211,7 @@ func TestAllReturnsDeepCopyOfCompositionFields(t *testing.T) {
 		Consumes:  []contract.ConsumedPort{{Name: "tenant", Required: true}},
 		Drivers:   []string{"redis"},
 		DriverSpecs: []contract.DriverSpec{
-			{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
+			{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
 		},
 	})
 	got := All()
@@ -219,27 +219,27 @@ func TestAllReturnsDeepCopyOfCompositionFields(t *testing.T) {
 	got[0].Provides[0].Name = "mutated"
 	got[0].Consumes[0].Name = "mutated"
 	got[0].DriverSpecs[0].Name = "mutated"
-	got[0].DriverSpecs[0].RuntimeServices[0] = contract.RuntimeService("mutated")
+	got[0].DriverSpecs[0].BaseServices[0] = contract.BaseService("mutated")
 	again := All()
 	assert.Equal(t, "legacy_queue", again[0].Conflicts[0])
 	assert.Equal(t, "outbox_mq", again[0].Provides[0].Name)
 	assert.Equal(t, "tenant", again[0].Consumes[0].Name)
 	assert.Equal(t, "redis", again[0].DriverSpecs[0].Name)
-	assert.Equal(t, contract.RuntimeServiceRedis, again[0].DriverSpecs[0].RuntimeServices[0])
+	assert.Equal(t, contract.BaseServiceRedis, again[0].DriverSpecs[0].BaseServices[0])
 }
 
-func TestAllReturnsDeepCopyOfMigrationSchemaDepsAndRuntimeServices(t *testing.T) {
+func TestAllReturnsDeepCopyOfMigrationSchemaDepsAndBaseServices(t *testing.T) {
 	withEntries(t, contract.Descriptor{
 		Name:                "a",
 		MigrationSchemaDeps: []string{"b"},
-		RuntimeServices:     []contract.RuntimeService{contract.RuntimeServiceMySQL},
+		BaseServices:        []contract.BaseService{contract.BaseServiceDatabase},
 	})
 	got := All()
 	got[0].MigrationSchemaDeps[0] = "mutated"
-	got[0].RuntimeServices[0] = contract.RuntimeService("mutated")
+	got[0].BaseServices[0] = contract.BaseService("mutated")
 	again := All()
 	assert.Equal(t, []string{"b"}, again[0].MigrationSchemaDeps)
-	assert.Equal(t, []contract.RuntimeService{contract.RuntimeServiceMySQL}, again[0].RuntimeServices)
+	assert.Equal(t, []contract.BaseService{contract.BaseServiceDatabase}, again[0].BaseServices)
 }
 
 // TestValidateDeclarationsAcceptsCurrentCatalog 真实清单必须通过声明校验。
@@ -265,7 +265,7 @@ func TestDescriptorsAreWellFormed(t *testing.T) {
 				}
 			}
 			switch d.Normalized() {
-			case contract.MountPublic, contract.MountProtected, contract.MountSelfManaged:
+			case contract.MountPublic, contract.MountProtected, contract.MountSelfManaged, contract.MountNone:
 			default:
 				t.Fatalf("%s: capability %q has invalid mount %q", label, d.Name, d.Mount)
 			}

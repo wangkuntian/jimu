@@ -14,6 +14,7 @@ func Wire(ctx *assembly.Context) (contract.Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init storage: %w", err)
 	}
+	cfg.S3Client = ctx.S3()
 	svc, err := New(*cfg)
 	if err != nil {
 		return nil, fmt.Errorf("init storage: %w", err)

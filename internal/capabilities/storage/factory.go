@@ -16,7 +16,8 @@ const (
 	StorageTypeMinIO StorageType = "minio"
 )
 
-// Config 存储配置
+// Config 存储配置。S3/OSS/MinIO 的连接参数来自内核 s3 基础服务配置；
+// 注入字段在装配期由 storage.Wire 从 Context 取得，不来自 YAML。
 type Config struct {
 	Type StorageType `mapstructure:"type"`
 
@@ -24,14 +25,9 @@ type Config struct {
 	BaseDir string `mapstructure:"base_dir"`
 	BaseURL string `mapstructure:"base_url"`
 
-	// S3/OSS/MinIO 通用
-	Endpoint  string `mapstructure:"endpoint"`
-	Region    string `mapstructure:"region"`
-	Bucket    string `mapstructure:"bucket"`
-	AccessKey string `mapstructure:"access_key"`
-	SecretKey string `mapstructure:"secret_key"`
-	// 是否使用路径风格（MinIO 需要）
-	PathStyle bool `mapstructure:"path_style"`
+	// S3Client 内核 S3 客户端。保持 any 使本包不依赖 s3client/AWS SDK，
+	// 由各驱动包按需断言为 *s3client.Client 并在缺失/类型不符时 fail-closed。
+	S3Client any `mapstructure:"-"`
 }
 
 // Factory 按配置构造存储实现。驱动包在 init() 中调用 Register 注册。

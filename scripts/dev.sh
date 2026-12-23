@@ -29,12 +29,13 @@ export ENCRYPTION_KEY_FILE="$JIMU_SECRETS_DIR/encryption_key.txt"
 export AUDIT_HASH_SECRET_FILE="$JIMU_SECRETS_DIR/audit_hash_secret.txt"
 export ADMIN_PASSWORD_FILE="$JIMU_SECRETS_DIR/admin_password.txt"
 
-JIMU_OVERLAY="$(go run ./tools/profileoverlay "$PROFILE")"
+JIMU_OVERLAY="$(go -C tools run ./profileoverlay "$PROFILE")"
 [ -n "$JIMU_OVERLAY" ] || { echo "❌ 生成 PROFILE overlay 失败" >&2; exit 1; }
-export JIMU_OVERLAY
+JIMU_TAGS="$(go -C tools run ./profileoverlay -tags "$PROFILE")" || { echo "❌ 生成 PROFILE build tags 失败" >&2; exit 1; }
+export JIMU_OVERLAY JIMU_TAGS
 
-go run -overlay="$JIMU_OVERLAY" ./cmd/cli migrate up
-go run -overlay="$JIMU_OVERLAY" ./cmd/cli seed
+go -C tools run -tags="$JIMU_TAGS" -overlay="$JIMU_OVERLAY" ./cmd/cli migrate up
+go -C tools run -tags="$JIMU_TAGS" -overlay="$JIMU_OVERLAY" ./cmd/cli seed
 
 command -v air >/dev/null 2>&1 || {
   echo "air 未安装，运行: go install github.com/air-verse/air@latest" >&2

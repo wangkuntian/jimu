@@ -5,20 +5,13 @@ import (
 	"path/filepath"
 
 	"github.com/casbin/casbin/v3"
-	gormadapter "github.com/casbin/gorm-adapter/v3"
 	"gorm.io/gorm"
+
+	"jimu/internal/platform/authz/enforcer"
 )
 
 func NewEnforcer(db *gorm.DB) (*casbin.Enforcer, error) {
-	adapter, err := gormadapter.NewAdapterByDB(db)
-	if err != nil {
-		return nil, err
-	}
-	enforcer, err := casbin.NewEnforcer("conf/rbac_model.conf", adapter)
-	if err != nil {
-		return nil, err
-	}
-	return enforcer, nil
+	return enforcer.NewEnforcer(db)
 }
 
 func NewPathEnforcer() (*casbin.Enforcer, error) {

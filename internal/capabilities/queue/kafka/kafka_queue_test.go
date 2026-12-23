@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"jimu/internal/capabilities/queue"
+	"jimu/internal/config"
+	"jimu/internal/platform/kafkaclient"
 
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
@@ -18,6 +20,42 @@ import (
 func TestKafkaQueueImplementsInterfaces(t *testing.T) {
 	var _ queue.Queue = (*KafkaQueue)(nil)
 	var _ queue.Consumer = (*KafkaQueue)(nil)
+}
+
+func TestKafkaQueueRequiresInjectedClient(t *testing.T) {
+	_, err := New(queue.Config{Kafka: queue.KafkaConfig{Topic: "t"}})
+	require.ErrorContains(t, err, "kafka client")
+
+	_, err = New(queue.Config{KafkaClient: "wrong-type", Kafka: queue.KafkaConfig{Topic: "t"}})
+	require.ErrorContains(t, err, "kafka client")
+}
+
+func TestKafkaQueueUsesInjectedClient(t *testing.T) {
+	client := kafkaclient.NewForTest(config.KafkaConfig{Brokers: []string{"localhost:9092"}})
+	w, r := &fakeKafkaWriter{}, &fakeKafkaReader{}
+	origWriter, origReader := newKafkaWriter, newKafkaReader
+	t.Cleanup(func() {
+		newKafkaWriter, newKafkaReader = origWriter, origReader
+	})
+	newKafkaWriter = func(*kafkaclient.Client, string) KafkaMessageWriter { return w }
+	newKafkaReader = func(*kafkaclient.Client, string, string) KafkaMessageReader { return r }
+
+	q, err := New(queue.Config{
+		KafkaClient: client,
+		Kafka:       queue.KafkaConfig{Topic: "t", GroupID: "g"},
+	})
+	require.NoError(t, err)
+
+	job := &queue.JobData{ID: 11, Type: "test", Payload: `{"x":1}`}
+	require.NoError(t, q.Submit(context.Background(), job))
+	require.Len(t, w.msgs, 1)
+
+	r.msgs = w.msgs
+	consumed, err := q.(queue.Consumer).Consume(context.Background(), 100*time.Millisecond)
+	require.NoError(t, err)
+	require.Equal(t, uint64(11), consumed.ID)
+	require.NoError(t, q.(queue.Consumer).Ack(context.Background(), consumed))
+	require.Len(t, r.commits, 1)
 }
 
 // fakeKafkaWriter 内存假 writer，记录写入的消息

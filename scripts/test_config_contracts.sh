@@ -70,6 +70,9 @@ import sys
 
 config = json.load(open(sys.argv[1], encoding="utf-8"))
 services = config["services"]
+assert {"kafka", "rabbitmq", "s3", "s3-bucket-init"} <= set(services)
+assert "rustfs/rustfs:1.1.0" == services["s3"]["image"]
+assert "rclone/rclone:1.76.1" == services["s3-bucket-init"]["image"]
 assert "jimu-init" in services
 assert services["server"]["depends_on"]["jimu-init"]["condition"] == "service_completed_successfully"
 assert "openobserve" not in services
@@ -86,6 +89,10 @@ assert "openobserve.env" not in serialized
 fixed_environment = {
     "DB_HOST": "mariadb", "DB_PORT": "3306", "DB_USER": "jimu",
     "DB_NAME": "jimu", "REDIS_ADDR": "redis:6379", "REDIS_DB": "0",
+    "KAFKA_BROKERS": "kafka:9092",
+    "RABBITMQ_URL": "amqp://guest:guest@rabbitmq:5672/",
+    "S3_ENDPOINT": "http://s3:9000", "S3_REGION": "us-east-1", "S3_BUCKET": "jimu",
+    "S3_ACCESS_KEY": "minioadmin", "S3_SECRET_KEY": "minioadmin", "S3_PATH_STYLE": "true",
 }
 for service in ("jimu-init", "server"):
     environment = services[service]["environment"]
@@ -99,9 +106,10 @@ assert services["jimu-init"]["restart"] == "no"
 assert services["jimu-init"]["command"] == [
     "/bin/sh", "-c", "./jimu migrate up && ./jimu seed",
 ]
-for dependency in ("mariadb", "redis"):
+for dependency in ("mariadb", "redis", "kafka", "rabbitmq"):
     assert services["jimu-init"]["depends_on"][dependency]["condition"] == "service_healthy"
-for service, target in (("mariadb", 3306), ("redis", 6379)):
+assert services["jimu-init"]["depends_on"]["s3-bucket-init"]["condition"] == "service_completed_successfully"
+for service, target in (("mariadb", 3306), ("redis", 6379), ("kafka", 9092), ("rabbitmq", 5672), ("s3", 9000)):
     assert any(
         port["host_ip"] == "127.0.0.1" and port["target"] == target
         for port in services[service]["ports"]

@@ -11,12 +11,12 @@ const PortName = contract.CachePortName
 // 无 HTTP 路由、无迁移、无 Module 实例，只把 Cache 暴露为端口供其它能力消费。
 var Descriptor = contract.Descriptor{
 	Name:     "cache",
-	Mount:    contract.MountProtected,
+	Mount:    contract.MountNone,
 	Drivers:  []string{"redis", "memory"},
 	Configs:  []contract.ConfigSpec{{Section: ConfigKey, New: func() any { return &Config{} }}},
 	Provides: []contract.ProvidedPort{{Name: PortName}},
 	DriverSpecs: []contract.DriverSpec{
-		{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
+		{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
 		{Name: "memory"},
 	},
 }

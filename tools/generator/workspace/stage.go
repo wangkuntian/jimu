@@ -80,7 +80,7 @@ func Create(doc manifest.Document, opts CreateOptions) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("resolve target: %w", err)
 	}
-	files := append(slices.Clone(executionPlan.GeneratedFiles), manifestRel)
+	files := append(FilterUserOwned(slices.Clone(executionPlan.GeneratedFiles), doc.UserOwned), manifestRel)
 	sort.Strings(files)
 	result := Result{Target: target, Module: module, Shape: doc.Selection.Shape, Files: files, FileCount: len(files)}
 	if opts.DryRun {
@@ -113,9 +113,9 @@ func Create(doc manifest.Document, opts CreateOptions) (Result, error) {
 		if err := pruneStage(staging, opts.Prune); err != nil {
 			return Result{}, err
 		}
-		doc.GeneratedFiles = listFiles(staging)
+		doc.GeneratedFiles = FilterUserOwned(listFiles(staging), doc.UserOwned)
 	} else {
-		doc.GeneratedFiles = slices.Clone(rendered)
+		doc.GeneratedFiles = FilterUserOwned(slices.Clone(rendered), doc.UserOwned)
 	}
 	if !opts.NoTidy {
 		if err := TidyForClosure(staging); err != nil {
@@ -196,7 +196,7 @@ func Update(previous manifest.Document, next manifest.Document, opts UpdateOptio
 		}
 	}
 	rendered := listFiles(staging)
-	next.GeneratedFiles = slices.Clone(rendered)
+	next.GeneratedFiles = FilterUserOwned(slices.Clone(rendered), next.UserOwned)
 	if err := MergeConfigs(projectRoot, staging, next.Merges); err != nil {
 		return Result{}, err
 	}
@@ -212,12 +212,17 @@ func Update(previous manifest.Document, next manifest.Document, opts UpdateOptio
 			return Result{}, err
 		}
 	}
-	managedFiles := slices.Clone(next.GeneratedFiles)
+	userOwnedSeeds, err := missingUserOwnedFiles(projectRoot, rendered, next.UserOwned)
+	if err != nil {
+		return Result{}, err
+	}
+	managedFiles := append(slices.Clone(next.GeneratedFiles), userOwnedSeeds...)
 	managedFiles = append(managedFiles, manifestRel)
 	if opts.Report {
 		managedFiles = append(managedFiles, report.ReportPath)
 	}
-	changed, removed, err := diffGenerated(projectRoot, staging, previous.GeneratedFiles, managedFiles)
+	previousManaged := FilterUserOwned(slices.Clone(previous.GeneratedFiles), next.UserOwned)
+	changed, removed, err := diffGenerated(projectRoot, staging, previousManaged, managedFiles)
 	if err != nil {
 		return Result{}, err
 	}
@@ -280,6 +285,49 @@ func pruneStage(dir string, opts RuntimePrune) error {
 // project. Callers own the surrounding tidy steps.
 func PruneRuntime(dir string, opts RuntimePrune) error {
 	return pruneStage(dir, opts)
+}
+
+// FilterUserOwned removes user-owned paths from the generated-file baseline so
+// seeds such as internal/business/business.go are written but not managed.
+func FilterUserOwned(files, prefixes []string) []string {
+	if len(prefixes) == 0 {
+		return files
+	}
+	out := make([]string, 0, len(files))
+	for _, rel := range files {
+		if !manifest.IsUserOwned(rel, prefixes) {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// missingUserOwnedFiles reports rendered user-owned files that are absent from
+// the project so callers can seed them once. Existing regular files are never
+// overwritten; a non-regular path or blocked parent fails closed as a conflict.
+func missingUserOwnedFiles(projectRoot string, rendered, prefixes []string) ([]string, error) {
+	if len(prefixes) == 0 {
+		return nil, nil
+	}
+	var missing []string
+	for _, rel := range rendered {
+		if !manifest.IsUserOwned(rel, prefixes) {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(projectRoot, filepath.FromSlash(rel)))
+		switch {
+		case err == nil:
+			if !info.Mode().IsRegular() {
+				return nil, fmt.Errorf("conflict: user-owned path %s is not a regular file", rel)
+			}
+		case os.IsNotExist(err):
+			missing = append(missing, rel)
+		default:
+			return nil, fmt.Errorf("conflict: user-owned path %s is blocked: %w", rel, err)
+		}
+	}
+	sort.Strings(missing)
+	return missing, nil
 }
 
 func listFiles(root string) []string {

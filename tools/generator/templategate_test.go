@@ -72,12 +72,16 @@ func TestPresetBudgets(t *testing.T) {
 			require.NoError(t, err)
 			files, lines, _, err := projectmetrics.ClosureSize(dir, "example.com/"+template, nil)
 			require.NoError(t, err)
+			cliFiles, cliLines, _, err := projectmetrics.ClosureSizeForPackage(dir, "example.com/"+template, "./cmd/cli", nil)
+			require.NoError(t, err)
 
 			metrics := map[string]int{
 				"generated_files":     result.FileCount - 1,
 				"direct_dependencies": directDependencyCount(t, dir),
 				"go_closure_files":    files,
 				"go_closure_lines":    lines,
+				"cli_closure_files":   cliFiles,
+				"cli_closure_lines":   cliLines,
 				"external_services":   externalServiceCount(document),
 				"business_routes":     document.Report.Routes,
 				"health_routes":       healthRouteCount(t, dir),
@@ -105,6 +109,9 @@ func TestPresetBudgets(t *testing.T) {
 // 项目生成与 `go build` 只做一次，两个子用例复用同一个二进制：这是本包里最重的用例
 // （CI 实测 140s），重复生成+编译会让它翻倍。两次真正的启动仍然独立，覆盖不变。
 func TestMinimalPresetStartsWithoutDependencies(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and starts generated server; skipped in -short")
+	}
 	dir := filepath.Join(t.TempDir(), "minimal")
 	_, err := newProjectForTest(t, NewOptions{
 		Dir: dir, Template: "minimal", Module: "example.com/minimal", NoTidy: true,
@@ -256,6 +263,72 @@ func TestAuthPresetEmptyDatabaseEndToEnd(t *testing.T) {
 	assertAdminLogin(t, publicPort, adminPassword, logPath)
 }
 
+func TestServicesOnlyPresetSkipsStructuralSeedEndToEnd(t *testing.T) {
+	requireHeavyMatrix(t)
+	requireDockerDaemon(t)
+
+	dir := filepath.Join(t.TempDir(), "services")
+	_, err := newProjectForTest(t, NewOptions{
+		Dir: dir, Services: "db:mysql,redis", Module: "example.com/services",
+	})
+	require.NoError(t, err)
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	mysqlName := "jimu-services-mysql-" + suffix
+	redisName := "jimu-services-redis-" + suffix
+	mysqlPort, redisPort := freePort(t), freePort(t)
+	publicPort, managementPort := freePort(t), freePort(t)
+	dockerRun(t, "run", "-d", "--name", mysqlName,
+		"-e", "MYSQL_ROOT_PASSWORD=root", "-e", "MYSQL_DATABASE=jimu",
+		"-e", "MYSQL_USER=jimu", "-e", "MYSQL_PASSWORD=jimu",
+		"-p", fmt.Sprintf("127.0.0.1:%d:3306", mysqlPort), "mysql:8.4")
+	dockerRun(t, "run", "-d", "--name", redisName,
+		"-p", fmt.Sprintf("127.0.0.1:%d:6379", redisPort), "redis:7-alpine")
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "rm", "-f", mysqlName, redisName).Run()
+	})
+	waitMySQL(t, mysqlName)
+	waitRedis(t, redisName)
+
+	env := append(serverEnvBaseForTest(newTestGoCache(t)),
+		"APP_ENV=dev",
+		"DB_HOST=127.0.0.1",
+		fmt.Sprintf("DB_PORT=%d", mysqlPort),
+		"DB_USER=jimu",
+		"DB_PASSWORD=jimu",
+		"DB_NAME=jimu",
+		fmt.Sprintf("REDIS_ADDR=127.0.0.1:%d", redisPort),
+		fmt.Sprintf("HTTP_PORT=%d", publicPort),
+		fmt.Sprintf("MANAGEMENT_PORT=%d", managementPort),
+		"ADMIN_PASSWORD=services-only-secret",
+	)
+
+	binary := filepath.Join(t.TempDir(), "server")
+	build := exec.Command("go", "build", "-o", binary, "./cmd/server")
+	build.Dir = dir
+	build.Env = env
+	buildOutput, err := build.CombinedOutput()
+	require.NoError(t, err, "generated services-only server must build:\n%s", buildOutput)
+
+	logPath := filepath.Join(t.TempDir(), "server.log")
+	logFile, err := os.Create(logPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = logFile.Close() })
+	command := exec.Command(binary)
+	command.Dir = dir
+	command.Env = env
+	command.Stdout = logFile
+	command.Stderr = logFile
+	require.NoError(t, command.Start())
+	t.Cleanup(func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+	})
+
+	waitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/livez", managementPort), logPath)
+	waitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/readyz", managementPort), logPath)
+}
+
 // dockerRun 执行 docker 子命令并在失败时带上输出。
 func dockerRun(t *testing.T, args ...string) string {
 	t.Helper()
@@ -391,7 +464,7 @@ func directDependencyCount(t *testing.T, dir string) int {
 func externalServiceCount(document manifest.Document) int {
 	services := map[string]bool{}
 	for _, capability := range document.Capabilities {
-		for _, service := range capability.RuntimeServices {
+		for _, service := range capability.BaseServices {
 			services[service] = true
 		}
 	}

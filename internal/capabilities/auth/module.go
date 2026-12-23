@@ -91,11 +91,11 @@ var Descriptor = contract.Descriptor{
 	Mount:        contract.MountSelfManaged,
 	Drivers:      []string{"redis", "memory"},
 	DriverSpecs: []contract.DriverSpec{
-		{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
+		{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
 		{Name: "memory"},
 	},
-	RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
-	Provides:        []contract.ProvidedPort{{Name: PortName}},
+	BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
+	Provides:     []contract.ProvidedPort{{Name: PortName}},
 	Consumes: []contract.ConsumedPort{
 		{Name: "user.account", Required: true},
 		{Name: "access.provisioning"},

@@ -41,9 +41,8 @@ func TestRenderShapeWritesSingleShapeRegistryAndAssembly(t *testing.T) {
 	// 迁移携带能力（tenant）不参与装配。
 	assert.NotContains(t, src, "tenant")
 
-	drivers, err := os.ReadFile(filepath.Join(dst, "internal/profiles/minimal/drivers.go"))
-	require.NoError(t, err)
-	assert.Contains(t, string(drivers), "package minimal")
+	_, statErr := os.Stat(filepath.Join(dst, "internal/profiles/minimal/drivers.go"))
+	assert.True(t, os.IsNotExist(statErr), "无选中驱动时不得生成空 drivers.go")
 
 	active, err := os.ReadFile(filepath.Join(dst, "internal/profiles/active/assembly.go"))
 	require.NoError(t, err)
@@ -126,9 +125,6 @@ func TestRenderShapeRejectsCollidingArtifacts(t *testing.T) {
 	dst := t.TempDir()
 	err := RenderShape("", dst, CapabilitySet{Shape: "active", Declared: []string{"queue"}, Drivers: map[string][]string{}})
 	require.ErrorContains(t, err, "冲突")
-	// 已写下的前几个产物可以是部分的 —— RenderShape 只在 NewProject 的临时目录里被调用，
-	// 失败由 <dir>.tmp-<rand> + defer RemoveAll 兜底（原子性在 T2 编排层，不在这里）。
-	// 这里要保证的是：**碰撞必须报错**，绝不静默丢掉第 4 份产物。
 	_, statErr := os.Stat(filepath.Join(dst, "internal/profiles/active/drivers.go"))
-	assert.NoError(t, statErr, "碰撞检测发生在写第 4 份产物之前，drivers.go 应当已经写出")
+	assert.True(t, os.IsNotExist(statErr), "无选中驱动时不得写出 drivers.go")
 }

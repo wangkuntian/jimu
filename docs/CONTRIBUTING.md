@@ -13,6 +13,7 @@
 git clone https://github.com/your-org/jimu.git
 cd jimu
 go mod download
+go -C tools mod download
 
 # 启动依赖、迁移/种子并以 Air 热重载
 make dev
@@ -23,6 +24,15 @@ make up
 
 `make dev` 与 `make up` 都会通过 `scripts/init-secrets.sh` 补齐 `secrets/`，且不会传入 `LEGACY_ENV_FILE`。旧 `.env` 的唯一公开迁移入口是 `make init`：它会检测项目根 `.env`，也可通过 `LEGACY_ENV_FILE` 指定其它旧文件。
 若已有 MariaDB 数据卷只缺新增的安全密钥，使用 `make init ALLOW_NEW_SECURITY_KEYS=1`；已有安全密钥文件不会被 `FORCE=1` 轮换。
+
+## 仓库模块
+
+仓库包含两个 Go module：根模块 `jimu`（`cmd/server`、`internal/**`）与 `tools/` 下的 `jimu/tools`（`cmd/jimu`、`cmd/cli`、`generator`、门禁/报告工具）。依赖方向只允许 `jimu/tools → jimu`；根模块不得 import `jimu/tools`（`make check-dependency-direction` 守卫）。
+
+- 根模块命令在仓库根运行：`go test ./...`、`go build ./cmd/server`、`make build-server`
+- tools 模块命令用 `go -C tools ...`：`go -C tools test ./...`、`go -C tools build ./cmd/jimu`、`go -C tools run ./profileoverlay <profile>`
+- `make test` / `make check` / `make test-coverage` 同时覆盖两个模块；`make profiles-check` 由 tools 模块生成 overlay，再在根模块构建 `cmd/server`
+- 生成器模板与复制规则不变：生成项目仍是单个 Go module，不携带嵌套 `tools/go.mod`/`go.sum`
 
 ## 跨仓协作
 
@@ -87,8 +97,8 @@ fix(auth): reject expired refresh token
 - 发布流程：`Start Release Branch` workflow（手动触发）**只需输入版本号**，总是从 `master` 切出 `release/<version>`；依赖升级平时已经直接进 master，发布分支天然包含它们，不再有「吸收」步骤
 - 来源白名单：`Scaffold Gate` 的来源白名单维护在 `.github/workflows/ci-scaffold.yml`（official job 的 `head_ref` 守卫与聚合 job 的来源判定），**已同时放行 `release/*`（发布候选）与 `dependabot/*`（依赖升级）**；其余来源一律 fail-closed。PR 只允许 official，full 只允许 `schedule`/`workflow_dispatch`。`dependabot-auto-merge.yml` 的 `branches`/`base.ref` 亦已改为 `master`。注意这两处是**配套**的：若只改 `dependabot.yml` 的 `target-branch` 而不放行白名单，依赖 PR 会在 `Scaffold Gate` 上红且无法合并（master ruleset 没有 bypass actor）
 - 历史说明：v0.3.5 曾引入常驻分支 `dependency-updates` 攒批依赖升级；v0.3.6 先移除了它的同步自动化（`sync-dependency-branch.yml`），并在本版本重切时连同该分支与其 ruleset 一并删除。移除原因：该分支必须 require `PR Gate`（否则 `--auto` 会抢跑），而 required check **同时拦截直推** ⇒ 同步只能走 PR；`GITHUB_TOKEN` 默认不允许创建 PR，即使允许，用它创建的 PR 也不会触发工作流 ⇒ 自动化无解；且 `Start Release Branch` 从它切出会漏掉 master 的提交。现在只有 `master` 一条长期分支
-- 日常使用 `make release-check-fast`（不含完整脚手架矩阵）；发布前使用 `make release-check`（含 `test-scaffold-matrix`），或手动触发 CI 的 full scaffold matrix。生成产物审计可单独运行 `make test-scaffold-audit`（生成 minimal/auth 两棵真实项目树并检查构建、Compose 与 Secret 接线）。tag 与 release notes 同步推送；不发布未经 tag 的 commit
-- 验证发布 CLI 的仓库外生成链路时使用 `make clean-room-e2e`：本地构建 `cmd/jimu`，在临时目录生成并运行 `minimal`/`auth`，结束时删除临时项目和数据卷
+- 日常使用 `make release-check-fast`（不含完整脚手架矩阵）；发布前使用 `make release-check`（含 `test-scaffold-matrix`），或手动触发 CI 的 full scaffold matrix。生成产物审计可单独运行 `make test-scaffold-audit`（生成 minimal/auth 两棵真实项目树并检查构建、Compose 与 Secret 接线）。本地 `test-scaffold-matrix` 默认把重型测试的 `GOCACHE` 指向 `.cache/scaffold-gocache`（已 gitignore，首次运行会建立缓存，当前约 9GB、随依赖版本变化），可用 `JIMU_TEST_GOCACHE=/path` 覆盖。tag 与 release notes 同步推送；不发布未经 tag 的 commit
+- 验证发布 CLI 的仓库外生成链路时使用 `make clean-room-e2e`：本地在 tools 模块构建 `cmd/jimu`，在临时目录生成并运行 `minimal`/`auth`，结束时删除临时项目和数据卷
 - 回滚：master 不接受 force push，用 revert commit 或新 hotfix PR；release 分支回滚切 hotfix 分支修复后重复合并流程
 
 ## Release Note
@@ -151,8 +161,10 @@ fix(auth): reject expired refresh token
 ## 测试
 
 ```bash
-make test              # 全量测试
-make test-coverage     # 覆盖率报告
+make test              # 全量测试（root + tools 两个模块）
+make test-coverage     # 合并两个模块的覆盖率报告
+go test ./...          # 仅 root 模块
+go -C tools test ./... # 仅 tools 模块
 ```
 
 - 改动必须有对应测试覆盖
@@ -192,8 +204,11 @@ docker rm -f jimu-test-mysql
 ## 模块开发 / 新增能力
 
 ```bash
+make build-cli
 ./bin/jimu-cli capability create product # 本仓内生成能力骨架：internal/capabilities/product/
 ```
+
+`jimu` CLI 当前位于 tools 模块（源码 `tools/cmd/cli`）；`make build-cli` 在 tools 模块内构建并输出到 `bin/jimu-cli`。
 
 `jimu capability create` 只往 `internal/capabilities/<name>/` 落典型 CRUD 骨架（含 `Descriptor` 和 `Wire`），**不改动任何注册点**；旧 `module create` 不再可用。注册分两处：能力清单 `internal/capabilities/catalog`，以及需要该能力的形态清单 `internal/profiles/<name>/assembly.go`（非 catalog 条目按 `Ungated` 声明）。唯一入口 `cmd/server` 只调 `assembly.Run(active.Assembly())`，当前形态由选点包 `internal/profiles/active` 决定，不在这里逐个装配能力。
 

@@ -33,6 +33,8 @@
 
 正常入口不读取项目根 `.env`。Compose 调用统一携带 `--env-file /dev/null`，避免旧文件被自动加载；项目根 `.env` 仅作为一次性迁移来源。
 
+基础服务（`db`、`redis`、`kafka`、`rabbitmq`、`s3`）的连接配置由内核 `internal/config` 拥有并位于顶层同名段，分别可由 `DB_*`、`REDIS_*`、`KAFKA_BROKERS`、`RABBITMQ_URL`、`S3_*` 环境变量或 `_FILE` 注入。生成器按 `selection.services`、能力 `BaseServices` 与驱动 `BaseServices` 的并集裁剪这些段及 Compose/K8s/Helm 资产；`--services` 只决定底座接线，不会创建能力表或路由。
+
 ### Secret 生成与迁移
 
 `scripts/init-secrets.sh` 是 core/observability Secret 的唯一生成入口。`make init` 是旧 `.env` 的唯一公开迁移入口；`make up` / `make up-observability` 只调用不带 `LEGACY_ENV_FILE` 的内部准备目标：
@@ -83,9 +85,11 @@ flowchart TD
 
 ### 配置所有权
 
-内核和基础设施配置由 `internal/config` 定义。能力通过 `Descriptor.Configs` 声明自己拥有的配置段，并提供段实例、默认值和校验。组合根先解析当前 profile 的启用集，再按该集合解码能力配置、应用默认值并校验；生产环境还会调用可选的生产校验。未启用能力的配置段不会被解码或校验。
+内核和基础设施配置由 `internal/config` 定义，包括基础服务顶层段 `db`/`redis`/`kafka`/`rabbitmq`/`s3`、限流和通用安全配置。能力通过 `Descriptor.Configs` 声明自己拥有的配置段，并提供段实例、默认值和校验。组合根先按有效基础服务与当前 profile 的启用集解码内核与能力配置、应用默认值并校验；生产环境还会调用可选的生产校验。未启用能力的配置段不会被解码或校验。
 
-配置段的 YAML 路径可以保持现状，不要求为了代码所有权而移动对外配置键。当前 `auth`、`mfa`、`passkey` 与 `tenant` 分别声明自己负责的配置；例如 WebAuthn 参数属于 `passkey`，可信设备期限属于 `mfa`，开通式注册属于 `tenant`。能力配置变更需重启服务；配置文件热更新目前只应用日志级别。
+`auth`、`mfa`、`passkey` 与 `tenant` 仍分别声明自己负责的配置段；例如 WebAuthn 参数属于 `passkey`，可信设备期限属于 `mfa`，开通式注册属于 `tenant`。`queue` 只保留 `queue.*` 语义配置（`type`/重试/topic/queue 等），Kafka broker 与 RabbitMQ URL 统一在顶层 `kafka`/`rabbitmq` 段；`storage` 只保留 `storage.type` 与本地驱动配置，S3/MinIO/OSS 连接字段统一在顶层 `s3` 段。能力配置变更需重启服务；配置文件热更新目前只应用日志级别。
+
+旧 schema 项目可能仍在 `configs/app.yaml`、`configs/app.prod.yaml` 或 `deploy/helm/values.yaml` 使用 `queue.kafka.brokers`、`queue.rabbitmq.url` 和 `storage.{endpoint,region,bucket,access_key,secret_key,path_style}`。`jimu check` 与 `jimu upgrade` 会对这些键输出 `legacy_config_key` warning 并提示对应顶层键；工具不会静默改写用户配置。
 
 ### 表与迁移
 
@@ -94,6 +98,8 @@ flowchart TD
 迁移集合与运行时装配集合分开解析。profile 的迁移集合可以包含为 schema 完整性所需的额外迁移；这不会把对应业务能力加入运行时装配。迁移边界变化时，同时检查各能力迁移、Descriptor 的 schema 依赖及 `jimu migrate` 使用的集合。存量库从旧全局版本表迁移到能力版本表时，由 `adopt-capabilities` 登记已有迁移基线，不执行迁移 SQL。
 
 `jimu migrate` 根据选定 profile 构造迁移集合，补上 schema 依赖后按能力拓扑顺序执行；每个能力使用自己的 goose version table。向前迁移按拓扑顺序，回滚按相反顺序。迁移错误带能力名返回；`MigrateWithRetry` 达到配置的重试上限后仍返回错误。
+
+0 能力但显式选择 `db` 的项目也会生成真实 DB 客户端、空迁移 catalog 与 CLI `migrate` 命令（`migrate up/status` 可用），迁移集合为空；db 方言由 `selection.services` 的 `db:mysql`/`db:postgres` 决定。迁移表与运行时能力集仍分离：为 schema 依赖携带的迁移不会启用对应业务能力。
 
 ```mermaid
 flowchart LR
@@ -124,7 +130,8 @@ flowchart LR
 
 ## 关键决策
 
-- **配置键路径与代码所有权分离。** 配置段归属由 `Descriptor.Configs` 表达，对外 YAML 路径可以保持稳定，避免内部模块重组迫使部署配置迁移。
+- **配置键路径与代码所有权分离。** 配置段归属由 `Descriptor.Configs` 与内核基础服务契约表达，避免内部模块重组迫使业务配置迁移；基础服务连接字段统一在顶层 `db`/`redis`/`kafka`/`rabbitmq`/`s3`，能力配置不再持有连接字段。
+- **基础服务由内核拥有。** 能力与驱动只声明所需 `BaseServices`，客户端、配置段、生命周期与部署资产由内核提供；旧连接键只做迁移诊断，不静默改写。
 - **迁移集合与运行装配集合分离。** profile 可以为 schema 完整性选择额外迁移，但迁移依赖不会自动引入对应业务路由或用例。
 - **清理策略由数据所有者执行。** `dbpurge` 是通用删除原语，不注册统一 retention 作业；这样清理任务随产生数据的能力启停。
 - **字段加密作为应用字段保护能力。** GORM hooks、密文与盲索引属于 `encryption`；密钥来源由内核安全配置提供。
@@ -133,7 +140,7 @@ flowchart LR
 
 ## 约束与不变量
 
-改变配置、表或数据生命周期的所有者时，同时检查 `Descriptor.Configs`、`Descriptor.Owns`、迁移声明和对应任务。共享清理工具不能登记所有者以外的表或策略；生成清理任务应随数据所有者一起启停。同一数据库始终使用同一 profile 执行迁移、回滚、重做和存量基线登记，避免按不同迁移集合操作导致版本记录与实际 schema 分离。
+改变配置、表或数据生命周期的所有者时，同时检查 `Descriptor.Configs`、`Descriptor.Owns`、`BaseServices` 声明、迁移声明和对应任务。共享清理工具不能登记所有者以外的表或策略；生成清理任务应随数据所有者一起启停。同一数据库始终使用同一 profile 执行迁移、回滚、重做和存量基线登记，避免按不同迁移集合操作导致版本记录与实际 schema 分离。基础服务连接键只由内核顶层段拥有，旧项目键仅诊断、不自动改写。
 
 清理规则的 `Days <= 0` 表示跳过；执行按有界批次删除，单条规则失败会被收集并返回，不应记录成全部成功。改变 GORM 加密标记或盲索引源字段时，必须同时检查写入、读取、唯一约束和查询路径；密钥轮换与既有密文兼容策略目前不由该能力自动完成。
 

@@ -1,15 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://jimu.example/schema/generator-manifest-v3.json",
+  "$id": "https://jimu.example/schema/generator-manifest-v5.json",
   "title": "Jimu generator manifest",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "framework", "selection", "composition", "capabilities", "copy", "templates", "merges", "rewrites", "assets", "prune", "report", "generated_files", "generated_file_sha256", "digest"],
+  "required": ["schema_version", "framework", "selection", "composition", "generation", "capabilities", "copy", "templates", "merges", "rewrites", "assets", "prune", "report", "generated_files", "generated_file_sha256", "digest"],
   "properties": {
-    "schema_version": {"const": 3},
+    "schema_version": {"const": 5},
+    "user_owned": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "framework": {"$ref": "#/$defs/framework"},
     "selection": {"$ref": "#/$defs/selection"},
     "composition": {"$ref": "#/$defs/composition"},
+    "generation": {"$ref": "#/$defs/generation"},
     "capabilities": {"type": "array", "items": {"$ref": "#/$defs/capability"}},
     "copy": {"type": "array", "items": {"$ref": "#/$defs/copy"}},
     "templates": {"type": "array", "items": {"$ref": "#/$defs/template"}},
@@ -37,7 +39,7 @@
     "selection": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["shape", "template", "template_version", "profile", "support", "capabilities", "drivers"],
+      "required": ["shape", "template", "template_version", "profile", "support", "capabilities", "drivers", "services"],
       "properties": {
         "shape": {"type": "string", "minLength": 1},
         "template": {"type": "string"},
@@ -45,27 +47,44 @@
         "profile": {"type": "string"},
         "support": {"enum": ["", "official", "experimental", "internal"]},
         "capabilities": {"type": "array", "items": {"type": "string", "minLength": 1}},
-        "drivers": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}}
+        "drivers": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+        "services": {"type": "array", "items": {"enum": ["db:mysql", "db:postgres", "redis", "kafka", "rabbitmq", "s3"]}}
       }
     },
     "composition": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["contract_version", "requested", "resolved", "auto_added", "drivers", "validity", "support"],
+      "required": ["contract_version", "requested", "resolved", "auto_added", "drivers", "base_services", "validity", "support"],
       "properties": {
-        "contract_version": {"const": "v0.1"},
+        "contract_version": {"const": "v0.2"},
         "requested": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "resolved": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "auto_added": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "drivers": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string", "minLength": 1}}},
+        "base_services": {"type": "array", "items": {"enum": ["db", "redis", "kafka", "rabbitmq", "s3"]}},
         "validity": {"enum": ["valid", "invalid"]},
         "support": {"enum": ["certified", "validated", "experimental"]}
+      }
+    },
+    "generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtime_closure", "tests", "tools_mode", "tools_resolved", "deploy", "cli", "cli_ui"],
+      "properties": {
+        "runtime_closure": {"type": "boolean"},
+        "runtime": {"enum": ["", "lean", "standard"]},
+        "tests": {"enum": ["selected", "all", "none"]},
+        "tools_mode": {"enum": ["auto", "all", "none"]},
+        "tools_resolved": {"type": "array", "items": {"type": "string"}},
+        "deploy": {"type": "array", "items": {"type": "string"}},
+        "cli": {"enum": ["minimal", "full"]},
+        "cli_ui": {"enum": ["direct", "both"]}
       }
     },
     "capability": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "requires", "soft_requires", "migration_only", "domain_only", "owns", "configs", "permissions", "mount", "migrations", "drivers", "assets", "protected_http_middleware", "migration_schema_deps", "runtime_services"],
+      "required": ["name", "requires", "soft_requires", "migration_only", "domain_only", "owns", "configs", "permissions", "mount", "migrations", "drivers", "assets", "protected_http_middleware", "migration_schema_deps", "base_services"],
       "properties": {
         "name": {"type": "string", "minLength": 1},
         "requires": {"type": "array", "items": {"type": "string"}},
@@ -81,7 +100,7 @@
         "assets": {"type": "array", "items": {"type": "string"}},
         "protected_http_middleware": {"enum": ["", "primary", "fallback"]},
         "migration_schema_deps": {"type": "array", "items": {"type": "string"}},
-        "runtime_services": {"type": "array", "items": {"type": "string"}}
+        "base_services": {"type": "array", "items": {"enum": ["db", "redis", "kafka", "rabbitmq", "s3"]}}
       }
     },
     "copy": {

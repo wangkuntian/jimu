@@ -3,7 +3,7 @@ package seeding
 import (
 	"fmt"
 
-	"jimu/internal/platform/authz"
+	authzenforcer "jimu/internal/platform/authz/enforcer"
 
 	"gorm.io/gorm"
 )
@@ -14,7 +14,7 @@ import (
 func init() { seedCasbinPolicies = syncCasbinPolicies }
 
 func syncCasbinPolicies(db *gorm.DB) error {
-	enforcer, err := authz.NewEnforcer(db)
+	enforcer, err := authzenforcer.NewEnforcer(db)
 	if err != nil {
 		return fmt.Errorf("create enforcer: %w", err)
 	}
@@ -40,7 +40,7 @@ func syncCasbinPolicies(db *gorm.DB) error {
 
 	// 批量添加策略
 	for _, p := range policies {
-		_, err := enforcer.AddPolicy(authz.RoleSubject(p.RoleID), p.Resource, p.Action)
+		_, err := enforcer.AddPolicy(authzenforcer.RoleSubject(p.RoleID), p.Resource, p.Action)
 		if err != nil {
 			return fmt.Errorf("add policy (%d, %s, %s): %w", p.RoleID, p.Resource, p.Action, err)
 		}

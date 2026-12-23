@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"jimu/internal/profiles/full"
+	profilemeta "jimu/internal/profiles/meta"
 )
 
 // Preset 是 jimu new 的一个官方起点：能力集 + 驱动集 + 支持级别。
@@ -52,7 +52,8 @@ func LookupPreset(name string) (Preset, error) {
 // 否则产物与框架 full 二进制不等价。
 func fullPreset() Preset {
 	preset := Preset{Name: "full", Drivers: map[string][]string{}, Support: "validated"}
-	for _, item := range full.Assembly().Capabilities {
+	profile, _ := profilemeta.Lookup("full")
+	for _, item := range profile.Capabilities {
 		preset.Capabilities = append(preset.Capabilities, item.Descriptor.Name)
 		if len(item.Drivers) > 0 {
 			preset.Drivers[item.Descriptor.Name] = slices.Clone(item.Drivers)

@@ -127,13 +127,13 @@ var fullRoutesGolden = []string{
 // Descriptor.Normalized() 折叠为 MountProtected（fail-closed），因此误分类只可能表现为
 // 期望 public/self-managed 的条目落回 protected —— 本表逐条钉住。
 var fullMountsGolden = map[string]contract.MountPoint{
-	"cache":        contract.MountProtected,
-	"encryption":   contract.MountProtected,
-	"storage":      contract.MountProtected,
-	"notification": contract.MountProtected,
+	"cache":        contract.MountNone,
+	"encryption":   contract.MountNone,
+	"storage":      contract.MountNone,
+	"notification": contract.MountNone,
 	"queue":        contract.MountProtected,
-	"outbox":       contract.MountProtected,
-	"breach":       contract.MountProtected,
+	"outbox":       contract.MountNone,
+	"breach":       contract.MountNone,
 	"tenant":       contract.MountProtected,
 	"access":       contract.MountProtected,
 	"user":         contract.MountProtected,
@@ -147,10 +147,10 @@ var fullMountsGolden = map[string]contract.MountPoint{
 	"apikey":       contract.MountProtected,
 	"dataops":      contract.MountProtected,
 	"uploadsec":    contract.MountProtected,
-	"search":       contract.MountProtected,
+	"search":       contract.MountNone,
 	"apidocs":      contract.MountPublic,
-	"grpc":         contract.MountProtected,
-	"ws":           contract.MountProtected,
+	"grpc":         contract.MountNone,
+	"ws":           contract.MountNone,
 }
 
 // TestFullAssemblyRoutesGolden 钉住 full 形态的路由集合：多一条、少一条、路径或方法变化

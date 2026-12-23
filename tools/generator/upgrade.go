@@ -32,12 +32,13 @@ type UpgradeOptions struct {
 // UpgradeResult is the planner output. Applying it is the responsibility of
 // ApplyUpgrade; the plan itself never mutates the project.
 type UpgradeResult struct {
-	Dir        string
-	Module     string
-	Resolution frameworkmanifest.Resolution
-	Previous   manifest.Document
-	Target     manifest.Document
-	Report     upgradeplan.Report
+	Dir         string
+	Module      string
+	Resolution  frameworkmanifest.Resolution
+	Previous    manifest.Document
+	Target      manifest.Document
+	Report      upgradeplan.Report
+	Diagnostics []CheckDiagnostic
 }
 
 // UpgradeApplyResult is the committed transaction result. It embeds the plan
@@ -186,7 +187,7 @@ func planUpgrade(opts UpgradeOptions) (*plannedUpgrade, error) {
 		return nil, fmt.Errorf("merge target config: %w", err)
 	}
 	previousForClassify := previous
-	targetFiles := slices.Clone(rendered)
+	targetFiles := workspace.FilterUserOwned(slices.Clone(rendered), target.UserOwned)
 	_, reportErr := os.Stat(filepath.Join(dir, filepath.FromSlash(reportRelPath)))
 	switch {
 	case reportErr == nil:
@@ -207,6 +208,15 @@ func planUpgrade(opts UpgradeOptions) (*plannedUpgrade, error) {
 	case !os.IsNotExist(reportErr):
 		return nil, fmt.Errorf("inspect generated report: %w", reportErr)
 	}
+	ownedPrefixes := slices.Concat(previous.UserOwned, target.UserOwned)
+	previousForClassify.GeneratedFiles = workspace.FilterUserOwned(previousForClassify.GeneratedFiles, ownedPrefixes)
+	baselineHashes := make(map[string]string, len(previousForClassify.GeneratedFiles))
+	for _, rel := range previousForClassify.GeneratedFiles {
+		if hash, ok := previousForClassify.GeneratedFileSHA256[rel]; ok {
+			baselineHashes[rel] = hash
+		}
+	}
+	previousForClassify.GeneratedFileSHA256 = baselineHashes
 	planReport, err := upgradeplan.Classify(upgradeplan.Options{
 		ProjectRoot: dir,
 		Previous:    previousForClassify,
@@ -218,8 +228,11 @@ func planUpgrade(opts UpgradeOptions) (*plannedUpgrade, error) {
 	if err != nil {
 		return nil, err
 	}
-	target.GeneratedFiles = slices.Clone(rendered)
-	target.GeneratedFileSHA256, err = manifest.HashFiles(staging, rendered)
+	if err := classifyUserOwnedSeeds(&planReport, dir, staging, rendered, target.UserOwned); err != nil {
+		return nil, err
+	}
+	target.GeneratedFiles = workspace.FilterUserOwned(slices.Clone(rendered), target.UserOwned)
+	target.GeneratedFileSHA256, err = manifest.HashFiles(staging, target.GeneratedFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -231,13 +244,86 @@ func planUpgrade(opts UpgradeOptions) (*plannedUpgrade, error) {
 	target.Digest = digest
 	keepStaging = true
 	return &plannedUpgrade{UpgradeResult: UpgradeResult{
-		Dir:        dir,
-		Module:     request.Module,
-		Resolution: resolution,
-		Previous:   previous,
-		Target:     target,
-		Report:     planReport,
+		Dir:         dir,
+		Module:      request.Module,
+		Resolution:  resolution,
+		Previous:    previous,
+		Target:      target,
+		Report:      planReport,
+		Diagnostics: legacyConfigDiagnostics(dir),
 	}, staging: staging}, nil
+}
+
+// classifyUserOwnedSeeds appends seed entries for rendered user-owned files
+// the upgrade plan would touch. Existing regular files are skipped entirely,
+// missing seeds are installed, and non-regular paths fail closed as conflicts.
+func classifyUserOwnedSeeds(report *upgradeplan.Report, projectRoot, targetRoot string, rendered, prefixes []string) error {
+	if len(prefixes) == 0 {
+		return nil
+	}
+	seeds := make([]string, 0, 1)
+	for _, rel := range rendered {
+		if manifest.IsUserOwned(rel, prefixes) {
+			seeds = append(seeds, rel)
+		}
+	}
+	if len(seeds) == 0 {
+		return nil
+	}
+	hashes, err := manifest.HashFiles(targetRoot, seeds)
+	if err != nil {
+		return err
+	}
+	for _, rel := range seeds {
+		path := filepath.Join(projectRoot, filepath.FromSlash(rel))
+		info, statErr := os.Lstat(path)
+		switch {
+		case statErr == nil:
+			if info.Mode().IsRegular() {
+				continue
+			}
+			report.Entries = append(report.Entries, upgradeplan.Entry{
+				Path: rel, Category: upgradeplan.Conflict, Action: upgradeplan.ActionKeep,
+				Reason:       "user-owned path exists locally but is not a regular file",
+				LocalExists:  true,
+				TargetExists: true,
+				TargetSHA256: hashes[rel],
+			})
+			report.Counts[upgradeplan.Conflict]++
+		case os.IsNotExist(statErr):
+			report.Entries = append(report.Entries, upgradeplan.Entry{
+				Path: rel, Category: upgradeplan.New, Action: upgradeplan.ActionInstall,
+				Reason:       "user-owned seed is missing locally; the upgrade restores it",
+				TargetExists: true,
+				TargetSHA256: hashes[rel],
+			})
+			report.Counts[upgradeplan.New]++
+		default:
+			report.Entries = append(report.Entries, upgradeplan.Entry{
+				Path: rel, Category: upgradeplan.Conflict, Action: upgradeplan.ActionKeep,
+				Reason:       "user-owned seed path is blocked by a non-directory parent",
+				LocalExists:  true,
+				TargetExists: true,
+				TargetSHA256: hashes[rel],
+			})
+			report.Counts[upgradeplan.Conflict]++
+		}
+	}
+	order := upgradeplan.CategoryOrder()
+	rank := func(category upgradeplan.Category) int {
+		if index := slices.Index(order, category); index >= 0 {
+			return index
+		}
+		return len(order)
+	}
+	sort.SliceStable(report.Entries, func(i, j int) bool {
+		ri, rj := rank(report.Entries[i].Category), rank(report.Entries[j].Category)
+		if ri != rj {
+			return ri < rj
+		}
+		return report.Entries[i].Path < report.Entries[j].Path
+	})
+	return nil
 }
 
 func upgradeMergeDestinations(actions []manifest.MergeAction) []string {
@@ -277,25 +363,26 @@ func upgradeRequest(previous manifest.Document, root, projectDir string, framewo
 	if module == "" {
 		return frameworkmanifest.Request{}, fmt.Errorf("cannot determine project module: manifest has no module rewrite and go.mod is unreadable")
 	}
-	request := frameworkmanifest.Request{Root: root, Module: module, Framework: framework}
+	request := frameworkmanifest.Request{
+		Root:      root,
+		Module:    module,
+		Shape:     previous.Selection.Shape,
+		Framework: framework,
+	}
 	if previous.Generation != nil {
 		generation := *previous.Generation
 		generation.ToolsResolved = slices.Clone(previous.Generation.ToolsResolved)
 		generation.Deploy = slices.Clone(previous.Generation.Deploy)
 		request.Generation = &generation
 	}
-	switch {
-	case previous.Selection.Template != "":
-		request.Template = previous.Selection.Template
-	case previous.Selection.Profile != "":
-		request.Profile = previous.Selection.Profile
-	case previous.Composition != nil && len(previous.Composition.Requested) > 0:
-		request.With = strings.Join(previous.Composition.Requested, ",")
-		request.Shape = previous.Selection.Shape
-		request.Drivers = cloneSelectedDrivers(previous.Composition.Drivers)
-	default:
-		return frameworkmanifest.Request{}, fmt.Errorf("manifest has no reproducible selection (template, profile or composition.requested)")
+	if previous.Composition == nil {
+		return frameworkmanifest.Request{}, fmt.Errorf("manifest has no reproducible selection (composition is missing)")
 	}
+	// 升级按 manifest 的生效请求重建：composition.requested、驱动、显式基础
+	// 服务和 generation。模板只是精确匹配时的标识，不再作为唯一重放来源。
+	request.With = strings.Join(previous.Composition.Requested, ",")
+	request.Drivers = cloneSelectedDrivers(previous.Composition.Drivers)
+	request.Services = strings.Join(previous.Selection.Services, ",")
 	return request, nil
 }
 

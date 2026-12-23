@@ -8,4 +8,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-var metricsHandler = func() http.Handler { return promhttp.Handler() }
+func init() {
+	metricsHandler = func() http.Handler { return promhttp.Handler() }
+}

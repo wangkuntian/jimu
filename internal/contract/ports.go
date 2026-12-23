@@ -115,8 +115,6 @@ type ProvisioningRole struct {
 	Permissions []ProvisioningPermission
 }
 
-type ProvisioningPermission struct{ Resource, Action string }
-
 // Storage is the subset of file storage used by uploadsec.
 type Storage interface {
 	Upload(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error

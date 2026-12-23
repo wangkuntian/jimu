@@ -212,3 +212,12 @@ func isAllowedOrigin(origin string, allowed []string) bool {
 	}
 	return false
 }
+
+var globalRateLimit = func(int, int) gin.HandlerFunc {
+	return func(c *gin.Context) { c.Next() }
+}
+
+// GlobalRateLimit 全局限流；lean 构建不编入令牌桶实现时为空操作。
+func GlobalRateLimit(rps, burst int) gin.HandlerFunc {
+	return globalRateLimit(rps, burst)
+}

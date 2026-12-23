@@ -89,6 +89,9 @@ type Config struct {
 	Management   ManagementConfig   `mapstructure:"management"`
 	DB           DBConfig           `mapstructure:"db"`
 	Redis        RedisConfig        `mapstructure:"redis"`
+	Kafka        KafkaConfig        `mapstructure:"kafka"`
+	RabbitMQ     RabbitMQConfig     `mapstructure:"rabbitmq"`
+	S3           S3Config           `mapstructure:"s3"`
 	RateLimit    RateLimitConfig    `mapstructure:"ratelimit"`
 	Log          LogConfig          `mapstructure:"log"`
 	Server       ServerConfig       `mapstructure:"server"`
@@ -329,6 +332,26 @@ type RedisConfig struct {
 	Breaker BreakerConfig `mapstructure:"breaker"`
 }
 
+// KafkaConfig Kafka 内核连接配置
+type KafkaConfig struct {
+	Brokers []string `mapstructure:"brokers"`
+}
+
+// RabbitMQConfig RabbitMQ 内核连接配置
+type RabbitMQConfig struct {
+	URL string `mapstructure:"url"`
+}
+
+// S3Config S3 兼容对象存储内核连接配置
+type S3Config struct {
+	Endpoint  string `mapstructure:"endpoint"`
+	Region    string `mapstructure:"region"`
+	Bucket    string `mapstructure:"bucket"`
+	AccessKey string `mapstructure:"access_key"`
+	SecretKey string `mapstructure:"secret_key"`
+	PathStyle bool   `mapstructure:"path_style"`
+}
+
 type LogConfig struct {
 	Level      string `mapstructure:"level"`
 	Format     string `mapstructure:"format"`
@@ -556,6 +579,43 @@ func applyEnvOverrides(cfg *Config, v *viper.Viper) {
 	if v := os.Getenv("REDIS_DB"); v != "" {
 		if db, err := strconv.Atoi(v); err == nil {
 			cfg.Redis.DB = db
+		}
+	}
+	// Kafka（逗号分隔的 broker 列表）
+	if v := os.Getenv("KAFKA_BROKERS"); v != "" {
+		var brokers []string
+		for _, broker := range strings.Split(v, ",") {
+			if broker = strings.TrimSpace(broker); broker != "" {
+				brokers = append(brokers, broker)
+			}
+		}
+		if len(brokers) > 0 {
+			cfg.Kafka.Brokers = brokers
+		}
+	}
+	// RabbitMQ
+	if v := os.Getenv("RABBITMQ_URL"); v != "" {
+		cfg.RabbitMQ.URL = v
+	}
+	// S3 / MinIO
+	if v := os.Getenv("S3_ENDPOINT"); v != "" {
+		cfg.S3.Endpoint = v
+	}
+	if v := os.Getenv("S3_REGION"); v != "" {
+		cfg.S3.Region = v
+	}
+	if v := os.Getenv("S3_BUCKET"); v != "" {
+		cfg.S3.Bucket = v
+	}
+	if v := GetEnvOrFile("S3_ACCESS_KEY_FILE", "S3_ACCESS_KEY"); v != "" {
+		cfg.S3.AccessKey = v
+	}
+	if v := GetEnvOrFile("S3_SECRET_KEY_FILE", "S3_SECRET_KEY"); v != "" {
+		cfg.S3.SecretKey = v
+	}
+	if v := os.Getenv("S3_PATH_STYLE"); v != "" {
+		if pathStyle, err := strconv.ParseBool(v); err == nil {
+			cfg.S3.PathStyle = pathStyle
 		}
 	}
 	// Management 端点监听地址（容器内需暴露给 Prometheus 抓取）

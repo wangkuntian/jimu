@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 全部形态（profile）的构建门禁 + 依赖闭包裁剪门禁 + 可选启动/健康检查。
 #
-# 形态闭包口径 = `./cmd/server` + 该形态的构建期 overlay（`tools/profileoverlay` 把
-# internal/profiles/active 的选点替换成「只选该形态」的版本），即出货二进制的真实 import 图；
-# 形态名由 `go run ./tools/profileoverlay -list`（registry 唯一来源）派生，不再写死。
+# 形态闭包口径 = root 模块 `./cmd/server` + 该形态的构建期 overlay（tools 模块的
+# `go -C tools run ./profileoverlay` 把 internal/profiles/active 的选点替换成「只选该形态」的版本），
+# 即出货二进制的真实 import 图；形态名由 `go -C tools run ./profileoverlay -list`（registry 唯一来源）派生，不再写死。
 #
 # 默认（不设 JIMU_PROFILES_SMOKE=1）：构建 + 依赖闭包裁剪门禁 —— 这是硬要求，任一形态
 # 构建失败、或闭包里出现被禁止/非预期的能力即非零退出；每个形态仍打印一行 SKIP，说明
@@ -45,7 +45,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
 # 形态名来自 registry（唯一来源）：-list 失败即非零退出（set -e），不静默用空列表。
-PROFILES=($(go run ./tools/profileoverlay -list))
+PROFILES=($(go -C tools run ./profileoverlay -list))
 HTTP_PORT="${JIMU_PROFILES_HTTP_PORT:-18080}"
 MGMT_PORT="${JIMU_PROFILES_MGMT_PORT:-19090}"
 READY_TIMEOUT_SEC="${JIMU_PROFILES_READY_TIMEOUT_SEC:-30}"
@@ -56,16 +56,17 @@ mkdir -p "$LOG_DIR"
 trap 'rm -rf "$BIN_DIR"' EXIT
 
 # 反例断言：非法形态名必须被 profileoverlay 拒绝（「静默构建 full」的第一层兜底）。
-if go run ./tools/profileoverlay ghost >/dev/null 2>&1; then
-  echo "❌ 非法形态名 \"ghost\" 未使 tools/profileoverlay 失败（预期非零退出）" >&2
+if go -C tools run ./profileoverlay ghost >/dev/null 2>&1; then
+  echo "❌ 非法形态名 \"ghost\" 未使 profileoverlay 拒绝（预期非零退出）" >&2
   exit 1
 fi
 echo "==> 非法形态名拒绝：ok（ghost → 非零退出）"
 
 echo "==> 构建各形态（overlay 构建 ./cmd/server）"
 for p in "${PROFILES[@]}"; do
-  ov="$(go run ./tools/profileoverlay "$p")"
-  go build -overlay="$ov" -o "$BIN_DIR/jimu-$p" ./cmd/server
+  ov="$(go -C tools run ./profileoverlay "$p")"
+  tags="$(go -C tools run ./profileoverlay -tags "$p")"
+  go build -tags "$tags" -overlay="$ov" -o "$BIN_DIR/jimu-$p" ./cmd/server
   # overlay 必须真的生效：产物里必须出现该形态包的符号。构建入口退化成
   # `-overlay=$$(…)` 单步写法时，命令替换失败会留下空值、Go 静默按提交态 full 构建，
   # 产物里只有 internal/profiles/full —— 这条断言即失败。
@@ -101,10 +102,10 @@ FORBIDDEN_minimal="tenant passkey oauth dataops audit console grpc storage queue
 ALLOWED_full=""
 ALLOWED_minimal="outbox queue"
 
-# cap_roots <overlay>：该形态（./cmd/server + overlay）闭包里的能力**根包**名
+# cap_roots <overlay> <tags>：该形态（./cmd/server + overlay + 构建期 tags）闭包里的能力**根包**名
 # （不含 access/domain 之类的子包），排序去重。
 cap_roots() {
-  go list -overlay="$1" -deps ./cmd/server | sed -n 's#^jimu/internal/capabilities/\([^/]*\)$#\1#p' | sort -u
+  go list -tags "$2" -overlay="$1" -deps ./cmd/server | sed -n 's#^jimu/internal/capabilities/\([^/]*\)$#\1#p' | sort -u
 }
 
 # subtract_words <words> <remove>：$1 去掉 $2 中出现过的词。
@@ -128,8 +129,9 @@ echo "    ok  ./cmd/server 与 ./internal/profiles/... 无 capabilities/catalog"
 echo "==> 依赖闭包裁剪门禁（能力根包）"
 closure_fail=0
 for p in "${PROFILES[@]}"; do
-  ov="$(go run ./tools/profileoverlay "$p")"
-  roots="$(cap_roots "$ov")"
+  ov="$(go -C tools run ./profileoverlay "$p")"
+  tags="$(go -C tools run ./profileoverlay -tags "$p")"
+  roots="$(cap_roots "$ov" "$tags")"
   expected_var="EXPECTED_$p"
   expected="${!expected_var}"
   forbidden_var="FORBIDDEN_$p"

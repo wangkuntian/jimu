@@ -11,6 +11,6 @@ const PortName = "breach"
 // 仅进 catalog 清单并经 contract.BreachChecker 端口注入 auth。
 var Descriptor = contract.Descriptor{
 	Name:     "breach",
-	Mount:    contract.MountProtected,
+	Mount:    contract.MountNone,
 	Provides: []contract.ProvidedPort{{Name: PortName}},
 }

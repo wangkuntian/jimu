@@ -17,8 +17,8 @@ type ReportSpec struct {
 
 // Measure combines static report facts with source-tree measurements. The
 // engine deliberately knows nothing about assembly, profiles, or descriptors.
-func Measure(root, modulePath string, spec ReportSpec, overlay map[string][]byte) (Metrics, error) {
-	files, lines, heavy, err := ClosureSize(root, modulePath, overlay)
+func Measure(root, modulePath string, spec ReportSpec, overlay map[string][]byte, buildTags ...string) (Metrics, error) {
+	files, lines, heavy, err := ClosureSize(root, modulePath, overlay, buildTags...)
 	if err != nil {
 		return Metrics{}, fmt.Errorf("measure closure of %s: %w", spec.Name, err)
 	}

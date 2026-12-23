@@ -5,6 +5,9 @@ import (
 
 	"jimu/internal/assembly"
 	"jimu/internal/contract"
+	redistore "jimu/internal/platform/redisclient"
+
+	"gorm.io/gorm"
 )
 
 // Wire 装配第三方登录能力：解码 oauth 段、以 auth 段的签发参数构造模块，
@@ -19,5 +22,7 @@ func Wire(ctx *assembly.Context) (contract.Module, error) {
 		return nil, fmt.Errorf("oauth requires user.account port")
 	}
 	tenants, _ := ctx.Port(contract.TenantInfoPortName).(contract.TenantStateSource)
-	return New(ctx.DB(), ctx.Redis(), *cfg, ctx.AuthConfig(), ctx.HTTPClient(), users, tenants), nil
+	db, _ := ctx.DB().(*gorm.DB)
+	rdb, _ := ctx.Redis().(redistore.Client)
+	return New(db, rdb, *cfg, ctx.AuthConfig(), ctx.HTTPClient(), users, tenants), nil
 }

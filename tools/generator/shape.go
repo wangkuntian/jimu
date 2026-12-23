@@ -8,8 +8,8 @@ import (
 )
 
 // 单形态渲染（S8 的确定性重渲染）：生成 internal/profiles/registry/registry.go、
-// internal/profiles/<shape>/assembly.go、internal/profiles/<shape>/drivers.go、
-// internal/profiles/active/assembly.go。四份文件的内容都由「能力集 + 驱动集」纯函数决定，
+// internal/profiles/<shape>/assembly.go、internal/profiles/<shape>/drivers.go（仅选中驱动时）、
+// internal/profiles/active/assembly.go。内容都由「能力集 + 驱动集」纯函数决定，
 // 因此 `jimu capability add` 可以整体重渲染而不是手改 AST。
 
 // shapeCapability 是单形态清单里的一项（模板输入）。
@@ -38,9 +38,17 @@ func RenderShape(root, dst string, set CapabilitySet) error {
 			Drivers: drivers,
 		})
 	}
+	hasDrivers := false
+	for _, c := range caps {
+		if c.HasDrivers() {
+			hasDrivers = true
+			break
+		}
+	}
 	data := struct {
 		Shape        string
 		Capabilities []shapeCapability
+		BaseServices []string
 	}{Shape: set.Shape, Capabilities: caps}
 
 	// 用**有序切片**而不是 map：map 字面量里 keys 相同会静默丢弃后一个产物（`--shape=active`
@@ -48,9 +56,13 @@ func RenderShape(root, dst string, set CapabilitySet) error {
 	files := []struct{ rel, tpl string }{
 		{"internal/profiles/registry/registry.go", "project/registry.go.tmpl"},
 		{filepath.ToSlash(filepath.Join("internal/profiles", set.Shape, "assembly.go")), "project/assembly.go.tmpl"},
-		{filepath.ToSlash(filepath.Join("internal/profiles", set.Shape, "drivers.go")), "project/drivers.go.tmpl"},
-		{"internal/profiles/active/assembly.go", "project/active.go.tmpl"},
 	}
+	if hasDrivers {
+		files = append(files, struct{ rel, tpl string }{
+			filepath.ToSlash(filepath.Join("internal/profiles", set.Shape, "drivers.go")), "project/drivers.go.tmpl",
+		})
+	}
+	files = append(files, struct{ rel, tpl string }{"internal/profiles/active/assembly.go", "project/active.go.tmpl"})
 	seen := make(map[string]string, len(files))
 	for _, f := range files {
 		if prev, ok := seen[f.rel]; ok {

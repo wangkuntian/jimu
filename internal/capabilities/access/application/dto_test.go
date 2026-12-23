@@ -42,12 +42,12 @@ func TestRoleResponseCarriesSystemMetadata(t *testing.T) {
 		Scope:    contract.RoleScopeTenant,
 		IsSystem: true,
 	})
-	if system.Code != contract.RoleCodeTenantAdmin || system.Scope != contract.RoleScopeTenant || !system.IsSystem {
+	if system.Code != contract.RoleCodeTenantAdmin || system.Scope != RoleScopeTenant || !system.IsSystem {
 		t.Fatalf("system role response = %#v", system)
 	}
 
 	custom := ToRoleResponse(domain.Role{ID: 2, TenantID: 2, Name: "custom"})
-	if custom.Code != "" || custom.Scope != contract.RoleScopeTenant || custom.IsSystem {
+	if custom.Code != "" || custom.Scope != RoleScopeTenant || custom.IsSystem {
 		t.Fatalf("custom role response = %#v", custom)
 	}
 }

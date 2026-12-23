@@ -11,8 +11,14 @@ import (
 )
 
 func renderTemplate(sourceRoot, destinationRoot string, action manifest.TemplateAction) error {
-	if action.Kind == "cli" {
+	switch action.Kind {
+	case "cli":
 		return renderCLI(sourceRoot, destinationRoot, action.Source, action.Destination, action.Data)
+	case "gomod":
+		data, _ := action.Data.(map[string]any)
+		return renderGoMod(sourceRoot, destinationRoot, action.Source, action.Destination, data)
+	case "gosum":
+		return renderGoSum(sourceRoot, destinationRoot, action.Source, action.Destination)
 	}
 	if action.Kind == "sections" {
 		return renderSectionTemplate(sourceRoot, destinationRoot, action)

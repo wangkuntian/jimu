@@ -6,7 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"jimu/internal/capabilities/catalog"
+	catalog "jimu/internal/catalogmeta"
+	"jimu/tools/internal/cataloggen"
 )
 
 // 生成项目的 catalog（T3）：把「能力集」渲染成 internal/capabilities/catalog/{catalog.go,
@@ -70,6 +71,32 @@ func RenderCatalog(set CapabilitySet) (map[string][]byte, error) {
 		}
 		out[o.rel] = rendered
 	}
+	entries := make([]cataloggen.Entry, 0, len(data.Entries))
+	for _, entry := range data.Entries {
+		entries = append(entries, cataloggen.Entry{Name: entry.Name, Alias: entry.Alias})
+	}
+	entriesContent, err := cataloggen.RenderEntriesFile(entries, set.Drivers)
+	if err != nil {
+		return nil, err
+	}
+	out["internal/capabilities/catalog/entries.go"] = entriesContent
+	embedTemplate, err := Template("project/migration_embed.go.tmpl")
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range cataloggen.MigrationCapabilities(entries) {
+		dest := "internal/capabilities/" + name + "/migrations/embed.go"
+		rendered, err := RenderText(dest, embedTemplate, map[string]any{"Dialect": "mysql"})
+		if err != nil {
+			return nil, err
+		}
+		out[dest] = rendered
+	}
+	fsText, err := Template("project/catalog_fs.go.tmpl")
+	if err != nil {
+		return nil, err
+	}
+	out["internal/capabilities/catalog/fs.go"] = []byte(fsText)
 	return out, nil
 }
 

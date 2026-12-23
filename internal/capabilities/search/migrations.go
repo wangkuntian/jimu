@@ -11,13 +11,13 @@ import (
 //go:embed migrations
 var migrationsFS embed.FS
 
-// Descriptor 能力静态描述：受保护挂载点，拥有 search_documents 表。
+// Descriptor 能力静态描述：无 HTTP 路由（MountNone），拥有 search_documents 表。
 var Descriptor = contract.Descriptor{
-	Name:            "search",
-	Mount:           contract.MountProtected,
-	Migrations:      migrationsFS,
-	Owns:            []string{"search_documents"},
-	Drivers:         []string{"mysql", "postgres"},
-	DriverSpecs:     []contract.DriverSpec{{Name: "mysql"}, {Name: "postgres"}},
-	RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
+	Name:         "search",
+	Mount:        contract.MountNone,
+	Migrations:   migrationsFS,
+	Owns:         []string{"search_documents"},
+	Drivers:      []string{"mysql", "postgres"},
+	DriverSpecs:  []contract.DriverSpec{{Name: "mysql"}, {Name: "postgres"}},
+	BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
 }

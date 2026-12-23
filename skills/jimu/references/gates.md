@@ -21,7 +21,7 @@
 
 ## `make profiles-check`：形态构建 + golden 依赖闭包
 
-- 用 `tools/profileoverlay` 把选点文件替换为「只选该形态」的版本（产物落在 gitignored 的 `.overlay/<profile>/`，**不动工作区**），再逐个构建
+- 用 `go -C tools run ./profileoverlay` 把选点文件替换为「只选该形态」的版本（产物落在 gitignored 的 `.overlay/<profile>/`，**不动工作区**），再逐个构建
 - **golden 依赖闭包**：`scripts/check_profiles.sh` 里每个形态的 `EXPECTED_<name>` / `FORBIDDEN_<name>` 逐值锁定能力根包集合 —— 新增/删除能力必须同步更新它，这是「层②裁剪不能被悄悄改胖」的刹车
 - 未设 `JIMU_PROFILES_SMOKE=1` 时，启动与 `/readyz` 冒烟逐形态打印 `SKIP`；**SKIP 不等于通过**，要真验证启动得设该变量（需 DB+Redis）
 

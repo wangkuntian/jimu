@@ -188,21 +188,21 @@ func TestResolveReturnsDeepCopyOfDrivers(t *testing.T) {
 	assert.Equal(t, "csv", again[1].Drivers[0], "Resolve() must not expose the registry's Drivers backing array")
 }
 
-func TestResolveReturnsDeepCopyOfMigrationSchemaDepsAndRuntimeServices(t *testing.T) {
+func TestResolveReturnsDeepCopyOfMigrationSchemaDepsAndBaseServices(t *testing.T) {
 	caps := []contract.Descriptor{{
 		Name:                "a",
 		MigrationSchemaDeps: []string{"b"},
-		RuntimeServices:     []contract.RuntimeService{contract.RuntimeServiceMySQL},
+		BaseServices:        []contract.BaseService{contract.BaseServiceDatabase},
 	}}
 	got, err := Resolve(caps, []string{"a"})
 	require.NoError(t, err)
 	got[0].MigrationSchemaDeps[0] = "mutated"
-	got[0].RuntimeServices[0] = contract.RuntimeService("mutated")
+	got[0].BaseServices[0] = contract.BaseService("mutated")
 
 	again, err := Resolve(caps, []string{"a"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"b"}, again[0].MigrationSchemaDeps)
-	assert.Equal(t, []contract.RuntimeService{contract.RuntimeServiceMySQL}, again[0].RuntimeServices)
+	assert.Equal(t, []contract.BaseService{contract.BaseServiceDatabase}, again[0].BaseServices)
 }
 
 func TestResolveReportsFirstDanglingDependencyInListOrder(t *testing.T) {
@@ -345,4 +345,9 @@ func namesOf(ds []contract.Descriptor) []string {
 		out = append(out, d.Name)
 	}
 	return out
+}
+
+func TestResolveRejectsUnknownBaseService(t *testing.T) {
+	desc := contract.Descriptor{Name: "x", BaseServices: []contract.BaseService{"bogus"}}
+	require.ErrorContains(t, validateDescriptor(desc), "base service")
 }

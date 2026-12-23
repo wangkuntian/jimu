@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"jimu/internal/contract"
+	contract "jimu/internal/contract/metadata"
 )
 
 // ComposeRequest 是一次组合解析的输入。
@@ -43,7 +43,7 @@ type ComposeResult struct {
 	Drivers           map[string][]string
 	MigrationCarriers []string
 	Migrations        []string
-	RuntimeServices   []contract.RuntimeService
+	RuntimeServices   []contract.BaseService
 	Validity          contract.Validity
 	Support           contract.SupportLevel
 	Diagnostics       []Diagnostic
@@ -362,13 +362,13 @@ func Compose(caps []contract.Descriptor, request ComposeRequest) ComposeResult {
 	result.Migrations = uniqueSorted(result.Migrations)
 
 	// 运行时服务：声明服务 ∪ 选中驱动规格声明的额外服务。
-	serviceSet := map[contract.RuntimeService]bool{}
+	serviceSet := map[contract.BaseService]bool{}
 	for _, name := range order {
 		if !selected[name] && !carriers[name] {
 			continue
 		}
 		descriptor := byName[name]
-		for _, service := range descriptor.RuntimeServices {
+		for _, service := range descriptor.BaseServices {
 			serviceSet[service] = true
 		}
 		for _, driver := range result.Drivers[name] {
@@ -376,7 +376,7 @@ func Compose(caps []contract.Descriptor, request ComposeRequest) ComposeResult {
 				if spec.Name != driver {
 					continue
 				}
-				for _, service := range spec.RuntimeServices {
+				for _, service := range spec.BaseServices {
 					serviceSet[service] = true
 				}
 			}
@@ -471,8 +471,8 @@ func sortedMapKeys[V any](values map[string]V) []string {
 	return keys
 }
 
-func sortedServices(values map[contract.RuntimeService]bool) []contract.RuntimeService {
-	out := make([]contract.RuntimeService, 0, len(values))
+func sortedServices(values map[contract.BaseService]bool) []contract.BaseService {
+	out := make([]contract.BaseService, 0, len(values))
 	for value := range values {
 		out = append(out, value)
 	}

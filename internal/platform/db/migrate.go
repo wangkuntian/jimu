@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"jimu/internal/config"
-	"jimu/internal/contract"
+	contract "jimu/internal/contract/metadata"
 	"jimu/internal/platform/logger"
 
 	mysqldb "github.com/go-sql-driver/mysql"

@@ -34,6 +34,15 @@ func TestDescriptorNormalizedDefaultsToProtected(t *testing.T) {
 	}
 }
 
+func TestMountNoneNormalization(t *testing.T) {
+	if got := (Descriptor{Mount: MountNone}).Normalized(); got != MountNone {
+		t.Fatalf("explicit MountNone normalized = %q, want %q", got, MountNone)
+	}
+	if got := (Descriptor{}).Normalized(); got != MountProtected {
+		t.Fatalf("zero value normalized = %q, want %q", got, MountProtected)
+	}
+}
+
 func TestDescribeFallsBackWhenNotDescribable(t *testing.T) {
 	got := Describe(stubModule{name: "legacy"})
 	if got.Name != "legacy" {
@@ -68,5 +77,16 @@ func TestDescribeUsesDeclaredDescriptor(t *testing.T) {
 	got := Describe(describableStub{stubModule: stubModule{name: "auth"}, desc: want})
 	if got.Name != want.Name || got.Normalized() != want.Mount || !reflect.DeepEqual(got.Requires, want.Requires) {
 		t.Fatalf("Describe() = %+v, want %+v", got, want)
+	}
+}
+
+func TestBaseServiceValues(t *testing.T) {
+	for _, s := range []BaseService{
+		BaseServiceDatabase, BaseServiceRedis,
+		BaseServiceKafka, BaseServiceRabbitMQ, BaseServiceS3,
+	} {
+		if string(s) == "" {
+			t.Fatal("base service value must not be empty")
+		}
 	}
 }

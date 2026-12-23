@@ -36,15 +36,22 @@ func TestDirIsProfileScoped(t *testing.T) {
 // 路径（go/packages 的 Config.Overlay 约定），值与 Source 逐字节相同。
 func TestReplaceMapPointsActiveAtTheGeneratedContent(t *testing.T) {
 	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "internal", "profiles", "activemeta"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "internal", "profiles", "activemeta", "assembly.go"), []byte("package activemeta\n"), 0o644))
 	overlay, err := ReplaceMap(root, "minimal")
 	require.NoError(t, err)
-	require.Len(t, overlay, 1)
+	require.Len(t, overlay, 2)
 
 	src, err := Source("minimal")
 	require.NoError(t, err)
 	content, ok := overlay[filepath.Join(root, "internal", "profiles", "active", "assembly.go")]
 	require.True(t, ok)
 	assert.Equal(t, src, string(content))
+	metaSrc, err := MetaSource("minimal")
+	require.NoError(t, err)
+	metaContent, ok := overlay[filepath.Join(root, "internal", "profiles", "activemeta", "assembly.go")]
+	require.True(t, ok)
+	assert.Equal(t, metaSrc, string(metaContent))
 
 	_, err = ReplaceMap(root, "ghost")
 	require.ErrorContains(t, err, `unknown profile "ghost"`)
@@ -55,6 +62,8 @@ func TestReplaceMapPointsActiveAtTheGeneratedContent(t *testing.T) {
 // 逐字节相同；返回的是 JSON 的绝对路径（go build -overlay= 的入参）。
 func TestWriteFilesWritesBothArtifactsPerProfile(t *testing.T) {
 	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "internal", "profiles", "activemeta"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "internal", "profiles", "activemeta", "assembly.go"), []byte("package activemeta\n"), 0o644))
 	jsonPath, err := WriteFiles(root, "minimal")
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(root, ".overlay", "minimal", "overlay.json"), jsonPath)
@@ -64,6 +73,11 @@ func TestWriteFilesWritesBothArtifactsPerProfile(t *testing.T) {
 	active, err := os.ReadFile(filepath.Join(root, ".overlay", "minimal", "active.go"))
 	require.NoError(t, err)
 	assert.Equal(t, src, string(active))
+	metaSrc, err := MetaSource("minimal")
+	require.NoError(t, err)
+	meta, err := os.ReadFile(filepath.Join(root, ".overlay", "minimal", "activemeta.go"))
+	require.NoError(t, err)
+	assert.Equal(t, metaSrc, string(meta))
 
 	content, err := os.ReadFile(jsonPath)
 	require.NoError(t, err)
@@ -72,6 +86,9 @@ func TestWriteFilesWritesBothArtifactsPerProfile(t *testing.T) {
 	assert.Equal(t,
 		filepath.Join(root, ".overlay", "minimal", "active.go"),
 		cfg.Replace[filepath.Join(root, "internal", "profiles", "active", "assembly.go")])
+	assert.Equal(t,
+		filepath.Join(root, ".overlay", "minimal", "activemeta.go"),
+		cfg.Replace[filepath.Join(root, "internal", "profiles", "activemeta", "assembly.go")])
 }
 
 // TestWriteFilesRejectsUnknownProfileBeforeTouchingDisk 非法形态名必须在写盘前失败，

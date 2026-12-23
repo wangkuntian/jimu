@@ -223,6 +223,26 @@ redis:
   maxRetries: 10
   retryIntervalSec: 5
 
+# Kafka 配置（外部 broker；Helm/K8s 不内嵌 broker 清单）
+kafka:
+  brokers:
+    - "kafka:9092"
+
+# RabbitMQ 配置（外部 broker；连接串包含凭据时通过 Secret 覆盖）
+rabbitmq:
+  existingSecret: jimu-secrets
+  url: "amqp://guest:guest@rabbitmq:5672/"
+
+# S3 兼容对象存储配置（外部 S3/MinIO；Helm/K8s 不内嵌对象存储清单）
+s3:
+  existingSecret: jimu-secrets
+  endpoint: "http://s3:9000"
+  region: "us-east-1"
+  bucket: "jimu"
+  accessKey: ""
+  secretKey: ""
+  pathStyle: true
+
 # OpenObserve（可观测性平台：日志/指标/追踪/告警/仪表盘）
 # jimu 的 otel.endpoint 指向 openobserve:5081（同 namespace 服务）
 openobserve:

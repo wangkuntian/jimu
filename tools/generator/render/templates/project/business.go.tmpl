@@ -1,0 +1,45 @@
+// Package business 是用户自有业务扩展入口：可在此挂载自定义路由、中间件、事件与任务。
+package business
+
+import (
+	"fmt"
+
+	"jimu/internal/assembly"
+	"jimu/internal/contract"
+)
+
+// Module 挂载用户自有路由、中间件、事件与任务；可按需拆到同包或子包。
+// 本目录属于用户自有代码，升级时不会被生成器覆盖或删除。
+type Module struct {
+	ctx *assembly.Context
+}
+
+// NewModule 构造用户扩展模块。
+func NewModule(ctx *assembly.Context) *Module { return &Module{ctx: ctx} }
+
+// Name 返回扩展模块名。
+func (m *Module) Name() string { return "business" }
+
+// Descriptor 声明自管挂载与中间件（例如自定义 JWT），不要求框架 auth/apikey 提供者。
+func (m *Module) Descriptor() contract.Descriptor {
+	return contract.Descriptor{Name: "business", Mount: contract.MountSelfManaged}
+}
+
+// RegisterHTTP 注册用户业务路由。
+// 示例：rg := r.Group("/api/v1"); rg.GET("/business/health", ...)
+func (m *Module) RegisterHTTP(r contract.Router) {}
+
+// RegisterJobs 注册用户定时任务。
+func (m *Module) RegisterJobs(j contract.JobRegistry) {}
+
+// RegisterEvents 注册用户事件订阅。
+func (m *Module) RegisterEvents(e contract.EventBus) {}
+
+// Register 是生成 profile 调用的固定扩展入口，签名必须保持。
+// 注册失败时带 business 来源，便于定位启动错误。
+func Register(ctx *assembly.Context) error {
+	if err := ctx.Register(NewModule(ctx)); err != nil {
+		return fmt.Errorf("business: %w", err)
+	}
+	return nil
+}

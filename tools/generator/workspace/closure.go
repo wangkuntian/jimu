@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 type Platform struct {
@@ -41,20 +42,52 @@ func ComputePackageClosure(ctx context.Context, dir string, opts ClosureOptions)
 	if len(platforms) == 0 {
 		platforms = []Platform{{GOOS: "linux", GOARCH: "amd64"}}
 	}
-	closure := PackageClosure{Runtime: map[string]bool{}, Tests: map[string]bool{}}
+	type closureTask struct {
+		platform     Platform
+		includeTests bool
+		packages     map[string]bool
+		err          error
+	}
+	tasks := make([]closureTask, 0, len(platforms)*2)
 	for _, platform := range platforms {
-		runtimePackages, err := listPackages(ctx, dir, opts, platform, false)
-		if err != nil {
-			return PackageClosure{}, err
+		tasks = append(tasks, closureTask{platform: platform})
+		tasks = append(tasks, closureTask{platform: platform, includeTests: true})
+	}
+
+	// 每个平台/是否含测试的 go list 相互独立；限制 4 路并发，避免抢占重型构建的 CPU。
+	const maxConcurrentLists = 4
+	sem := make(chan struct{}, maxConcurrentLists)
+	var wg sync.WaitGroup
+	for i := range tasks {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			tasks[index].packages, tasks[index].err = listPackages(ctx, dir, opts, tasks[index].platform, tasks[index].includeTests)
+		}(i)
+	}
+	wg.Wait()
+
+	closure := PackageClosure{Runtime: map[string]bool{}, Tests: map[string]bool{}}
+	for _, task := range tasks {
+		if task.err != nil {
+			return PackageClosure{}, task.err
 		}
-		for name := range runtimePackages {
+	}
+	for _, task := range tasks {
+		if task.includeTests {
+			continue
+		}
+		for name := range task.packages {
 			closure.Runtime[name] = true
 		}
-		testPackages, err := listPackages(ctx, dir, opts, platform, true)
-		if err != nil {
-			return PackageClosure{}, err
+	}
+	for _, task := range tasks {
+		if !task.includeTests {
+			continue
 		}
-		for name := range testPackages {
+		for name := range task.packages {
 			if !closure.Runtime[name] {
 				closure.Tests[name] = true
 			}

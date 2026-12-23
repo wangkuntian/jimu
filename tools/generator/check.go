@@ -112,6 +112,9 @@ type CheckResult struct {
 	Validity     string            `json:"validity"`
 	Support      string            `json:"support"`
 	Capabilities []string          `json:"capabilities"`
+	Services     []string          `json:"services"`
+	BaseServices []string          `json:"base_services"`
+	DBDialect    string            `json:"db_dialect"`
 	Diagnostics  []CheckDiagnostic `json:"diagnostics"`
 	ManagedFiles []ManagedFile     `json:"managed_files"`
 	Upgrade      *UpgradeCheck     `json:"upgrade"`
@@ -157,9 +160,11 @@ func CheckProject(opts CheckOptions) (*CheckResult, error) {
 		commandDir = "."
 	}
 	result := &CheckResult{
-		Dir:        dir,
-		CommandDir: commandDir,
-		Validity:   "valid",
+		Dir:          dir,
+		CommandDir:   commandDir,
+		Validity:     "valid",
+		Services:     []string{},
+		BaseServices: []string{},
 		Upgrade: &UpgradeCheck{
 			Status:        "unavailable",
 			TargetVersion: frameworkVersion(opts.Framework),
@@ -188,10 +193,21 @@ func CheckProject(opts CheckOptions) (*CheckResult, error) {
 
 	result.Support = doc.Selection.Support
 	result.Capabilities = slices.Clone(doc.Selection.Capabilities)
+	result.Services = slices.Clone(doc.Selection.Services)
+	if result.Services == nil {
+		result.Services = []string{}
+	}
+	result.BaseServices = []string{}
 	if doc.Composition != nil {
 		result.Support = doc.Composition.Support
 		result.Capabilities = slices.Clone(doc.Composition.Resolved)
+		result.BaseServices = slices.Clone(doc.Composition.BaseServices)
+		if result.BaseServices == nil {
+			result.BaseServices = []string{}
+		}
 	}
+	result.DBDialect = frameworkmanifest.DialectForServices(doc.Selection.Services)
+	result.Diagnostics = append(result.Diagnostics, legacyConfigDiagnostics(dir)...)
 	compositionDiagnostics := preflight.DiagnoseWithOverlay(doc, frameworkmanifest.CompositionDescriptors())
 	if _, err := plan.Build(doc); err != nil {
 		compositionDiagnostics = append(compositionDiagnostics, capability.Diagnostic{
@@ -213,6 +229,7 @@ func CheckProject(opts CheckOptions) (*CheckResult, error) {
 		})
 	}
 	result.ManagedFiles = inspectManagedFiles(dir, doc)
+	result.Diagnostics = append(result.Diagnostics, userOwnedSeedDiagnostics(dir, doc)...)
 	for _, file := range result.ManagedFiles {
 		switch file.Status {
 		case ManagedFileModified, ManagedFileNotRegular:
@@ -292,6 +309,9 @@ func CheckProject(opts CheckOptions) (*CheckResult, error) {
 func inspectManagedFiles(root string, doc manifest.Document) []ManagedFile {
 	files := make([]ManagedFile, 0, len(doc.GeneratedFiles))
 	for _, rel := range slices.Clone(doc.GeneratedFiles) {
+		if manifest.IsUserOwned(rel, doc.UserOwned) {
+			continue
+		}
 		baseline := doc.GeneratedFileSHA256[rel]
 		file := ManagedFile{Path: rel, BaselineSHA256: baseline}
 		path := filepath.Join(root, filepath.FromSlash(rel))
@@ -331,6 +351,34 @@ func inspectManagedFiles(root string, doc manifest.Document) []ManagedFile {
 		return strings.Compare(a.Path, b.Path)
 	})
 	return files
+}
+
+// userOwnedSeedDiagnostics warns when a seed the template still expects is
+// missing; check never treats user-owned content as managed-file drift.
+func userOwnedSeedDiagnostics(root string, doc manifest.Document) []CheckDiagnostic {
+	if len(doc.UserOwned) == 0 {
+		return nil
+	}
+	var diagnostics []CheckDiagnostic
+	seen := map[string]bool{}
+	for _, action := range doc.Templates {
+		rel := action.Destination
+		if seen[rel] || !manifest.IsUserOwned(rel, doc.UserOwned) {
+			continue
+		}
+		seen[rel] = true
+		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		if os.IsNotExist(err) {
+			diagnostics = append(diagnostics, CheckDiagnostic{
+				Severity: CheckSeverityWarning,
+				Code:     "user_owned_seed_missing",
+				Path:     rel,
+				Message:  "user-owned seed file is missing",
+				Fix:      "run jimu upgrade to restore the seed",
+			})
+		}
+	}
+	return diagnostics
 }
 
 func inspectUpgrade(dir string, opts CheckOptions) (*UpgradeCheck, error) {

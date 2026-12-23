@@ -322,6 +322,70 @@ func minimalValidConfig(t *testing.T) Config {
 	return *cfg
 }
 
+func loadEnvOnlyConfig(t *testing.T) *Config {
+	t.Helper()
+	var cfg Config
+	applyEnvOverrides(&cfg, viper.New())
+	return &cfg
+}
+
+func TestKafkaEnvOverride(t *testing.T) {
+	t.Setenv("KAFKA_BROKERS", "k1:9092, k2:9092")
+	cfg := loadEnvOnlyConfig(t)
+	require.Equal(t, []string{"k1:9092", "k2:9092"}, cfg.Kafka.Brokers)
+}
+
+func TestRabbitMQAndS3EnvOverrides(t *testing.T) {
+	t.Setenv("RABBITMQ_URL", "amqp://guest:guest@rabbitmq:5672/")
+	t.Setenv("S3_ENDPOINT", "http://minio:9000")
+	t.Setenv("S3_REGION", "us-east-1")
+	t.Setenv("S3_BUCKET", "jimu")
+	t.Setenv("S3_ACCESS_KEY", "access")
+	t.Setenv("S3_SECRET_KEY", "secret")
+	t.Setenv("S3_PATH_STYLE", "true")
+	cfg := loadEnvOnlyConfig(t)
+	require.Equal(t, "amqp://guest:guest@rabbitmq:5672/", cfg.RabbitMQ.URL)
+	require.Equal(t, S3Config{
+		Endpoint:  "http://minio:9000",
+		Region:    "us-east-1",
+		Bucket:    "jimu",
+		AccessKey: "access",
+		SecretKey: "secret",
+		PathStyle: true,
+	}, cfg.S3)
+}
+
+func TestGenericConfigLoadAllowsAbsentServiceSections(t *testing.T) {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	conf := `
+http:
+  host: "127.0.0.1"
+  port: 8080
+  mode: "debug"
+  read_header_timeout_sec: 5
+  read_timeout_sec: 15
+  write_timeout_sec: 30
+  idle_timeout_sec: 60
+  shutdown_timeout_sec: 15
+  max_body_bytes: 1048576
+management:
+  host: "127.0.0.1"
+  port: 9090
+  probe_timeout_sec: 1
+log:
+  level: "info"
+  format: "console"
+  output: "stdout"
+`
+	require.NoError(t, v.ReadConfig(strings.NewReader(conf)))
+	cfg, err := unmarshalConfig(v)
+	require.NoError(t, err)
+	require.Empty(t, cfg.Kafka.Brokers)
+	require.Empty(t, cfg.RabbitMQ.URL)
+	require.Equal(t, S3Config{}, cfg.S3)
+}
+
 func TestApplyEnvOverridesUsesOpenObserveEnvCredentials(t *testing.T) {
 	t.Setenv("OTEL_AUTH_EMAIL", "")
 	t.Setenv("OTEL_AUTH_PASSWORD_FILE", "")

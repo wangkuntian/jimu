@@ -76,7 +76,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "❌ check-capabilities:", err)
 		os.Exit(1)
 	}
-	root, err := os.Getwd()
+	root, err := findRepoRoot("")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "❌ check-capabilities:", err)
 		os.Exit(1)
@@ -104,6 +104,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "❌ check-capabilities:", err)
 		os.Exit(1)
 	}
+	if err := checkMountNone(root, names); err != nil {
+		fmt.Fprintln(os.Stderr, "❌ check-capabilities:", err)
+		os.Exit(1)
+	}
 	if err := checkCapabilityImports(root); err != nil {
 		fmt.Fprintln(os.Stderr, "❌ check-capabilities:", err)
 		os.Exit(1)
@@ -117,6 +121,7 @@ func main() {
 	fmt.Println("✅ check-capabilities: 驱动可用集/选中集/import 闭包一致")
 	fmt.Println("✅ check-capabilities: 形态生产代码只 import 已声明的驱动")
 	fmt.Println("✅ check-capabilities: 唯一入口与选点包只 import 一个形态")
+	fmt.Println("✅ check-capabilities: MountNone 声明不实现 RegisterHTTP")
 	fmt.Println("✅ check-capabilities: 资产归属唯一且无未声明资产")
 	fmt.Println("✅ check-capabilities: 能力树仅 catalog 允许跨能力 import")
 	fmt.Println("✅ check-capabilities: 生成器核心仅经 frameworkmanifest 读取框架内部包")

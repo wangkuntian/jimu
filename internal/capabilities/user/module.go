@@ -90,7 +90,7 @@ var Descriptor = contract.Descriptor{
 	Owns:                []string{"users"},
 	Mount:               contract.MountProtected,
 	MigrationSchemaDeps: []string{"tenant"},
-	RuntimeServices:     []contract.RuntimeService{contract.RuntimeServiceMySQL},
+	BaseServices:        []contract.BaseService{contract.BaseServiceDatabase},
 	Provides: []contract.ProvidedPort{
 		{Name: UserinfoPortName},
 		{Name: AccountPortName},

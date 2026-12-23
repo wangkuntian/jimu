@@ -9,6 +9,6 @@ const PortName = "notification"
 // 无 HTTP 路由、无迁移、无 Module 实例，只提供 Dispatcher/Hub 端口。
 var Descriptor = contract.Descriptor{
 	Name:     "notification",
-	Mount:    contract.MountProtected,
+	Mount:    contract.MountNone,
 	Provides: []contract.ProvidedPort{{Name: PortName}},
 }

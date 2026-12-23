@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// ScopeProtected is the minimum scope accepted by protected routes.
+const ScopeProtected = "api:access"
+
 // APIKey API 密钥实体
 type APIKey struct {
 	ID        uint64    `gorm:"primaryKey" json:"id"`

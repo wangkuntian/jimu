@@ -40,7 +40,11 @@ bin/
 .overlay/
 logs/
 template-bundle.json
+tools/internal/templatebundle/assets/template-bundle.tar.gz
 .VSCodeCounter/
+
+# 本地共享测试构建缓存（test-scaffold-matrix 默认 GOCACHE，可用 JIMU_TEST_GOCACHE 覆盖）
+.cache/
 
 # AI
 .claude/

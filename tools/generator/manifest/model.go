@@ -3,9 +3,13 @@ package manifest
 // Schema versions understood by the generator. New manifests always use the
 // current version; the legacy version is read-only and exists for upgrades.
 const (
-	LegacySchemaVersion   = 2
-	PreviousSchemaVersion = 3
-	CurrentSchemaVersion  = 4
+	LegacySchemaVersion = 2
+	// SchemaVersionV3 and SchemaVersionV4 are read-only historical schemas.
+	SchemaVersionV3 = 3
+	SchemaVersionV4 = 4
+	// PreviousSchemaVersion is retained for callers that name schema v3 directly.
+	PreviousSchemaVersion = SchemaVersionV3
+	CurrentSchemaVersion  = 5
 )
 
 // Generation modes persisted in v4 manifests.
@@ -37,8 +41,12 @@ const (
 const TemplateContractVersion = "v0.1"
 
 // CompositionContractVersion is the capability composition contract persisted
-// in schema v3 manifests.
-const CompositionContractVersion = "v0.1"
+// in schema v5 manifests.
+const CompositionContractVersion = "v0.2"
+
+// LegacyCompositionContractVersion is the contract persisted by schema v3/v4
+// manifests; it is mapped to the current contract when read.
+const LegacyCompositionContractVersion = "v0.1"
 
 // Composition validity and support values mirror internal/contract's
 // composition dimensions without making the manifest package depend on it.
@@ -54,6 +62,7 @@ const (
 // Document 是生成器使用的完整 JSON manifest。
 type Document struct {
 	SchemaVersion       int               `json:"schema_version"`
+	UserOwned           []string          `json:"user_owned,omitempty"`
 	Framework           Framework         `json:"framework"`
 	Selection           Selection         `json:"selection"`
 	Composition         *Composition      `json:"composition,omitempty"`
@@ -101,6 +110,7 @@ type Selection struct {
 	Support         string              `json:"support"`
 	Capabilities    []string            `json:"capabilities"`
 	Drivers         map[string][]string `json:"drivers"`
+	Services        []string            `json:"services"`
 }
 
 // Composition is the persisted result of capability resolution. It is the
@@ -112,6 +122,7 @@ type Composition struct {
 	Resolved        []string            `json:"resolved"`
 	AutoAdded       []string            `json:"auto_added"`
 	Drivers         map[string][]string `json:"drivers"`
+	BaseServices    []string            `json:"base_services"`
 	Validity        string              `json:"validity"`
 	Support         string              `json:"support"`
 }
@@ -131,7 +142,7 @@ type Capability struct {
 	Assets                  []string     `json:"assets"`
 	ProtectedHTTPMiddleware string       `json:"protected_http_middleware"`
 	MigrationSchemaDeps     []string     `json:"migration_schema_deps"`
-	RuntimeServices         []string     `json:"runtime_services"`
+	BaseServices            []string     `json:"base_services"`
 }
 
 type CopyAction struct {

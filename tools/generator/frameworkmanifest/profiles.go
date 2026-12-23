@@ -7,19 +7,14 @@ import (
 	"slices"
 	"strings"
 
-	"jimu/internal/assembly"
-	"jimu/internal/capabilities/catalog"
 	"jimu/internal/capability"
-	"jimu/internal/contract"
-	"jimu/internal/profiles/full"
-	"jimu/internal/profiles/registry"
+	catalog "jimu/internal/catalogmeta"
+	contract "jimu/internal/contract/metadata"
+	profilemeta "jimu/internal/profiles/meta"
 )
 
 func resolveSelection(root string, req Request) (selection, error) {
-	if req.Profile != "" && req.With != "" {
-		return selection{}, fmt.Errorf("--profile and --with are mutually exclusive")
-	}
-	if req.Profile == "" && req.With == "" {
+	if req.Profile == "" && req.With == "" && req.Services == "" {
 		return selection{}, fmt.Errorf("one of --profile or --with is required")
 	}
 	all, inCatalog := allDescriptors()
@@ -53,28 +48,72 @@ func resolveSelection(root string, req Request) (selection, error) {
 				selected.declared = append(selected.declared, name)
 			}
 		}
-		for name, values := range req.Drivers {
-			var descriptor contract.Descriptor
-			found := false
-			for _, candidate := range all {
-				if candidate.Name == name {
-					descriptor = candidate
-					found = true
-					break
+		if req.With != "" {
+			names, overrides, err := parseWith(req.With)
+			if err != nil {
+				return selection{}, err
+			}
+			if err := rejectBaseServiceWith(names, all); err != nil {
+				return selection{}, err
+			}
+			requestedNames := slices.Clone(selected.declared)
+			for _, name := range names {
+				if !slices.Contains(requestedNames, name) {
+					requestedNames = append(requestedNames, name)
 				}
 			}
-			if !found {
-				return selection{}, fmt.Errorf("unknown capability %q", name)
+			requestedDrivers := cloneDrivers(selected.drivers)
+			for name, values := range req.Drivers {
+				requestedDrivers[name] = slices.Clone(values)
 			}
-			for _, driver := range values {
-				if !slices.Contains(descriptor.Drivers, driver) {
-					return selection{}, fmt.Errorf("unknown driver %q for capability %q (available: %s)",
-						driver, name, strings.Join(descriptor.Drivers, ", "))
+			for name, driver := range overrides {
+				requestedDrivers[name] = []string{driver}
+			}
+			composed := capability.Compose(all, capability.ComposeRequest{
+				Capabilities:   requestedNames,
+				Drivers:        requestedDrivers,
+				DefaultDrivers: true,
+				Support:        contract.SupportExperimental,
+			})
+			if err := composed.Err(); err != nil {
+				return selection{}, err
+			}
+			selected.requested = composed.Requested
+			selected.autoAdded = composed.AutoAdded
+			selected.declared = selected.declared[:0]
+			for _, descriptor := range composed.Resolved {
+				selected.declared = append(selected.declared, descriptor.Name)
+				if !inCatalog[descriptor.Name] {
+					selected.ungated[descriptor.Name] = true
 				}
 			}
-			selected.drivers[name] = slices.Clone(values)
+			selected.drivers = composed.Drivers
+			selected.migration = composed.MigrationCarriers
+			selected.assemblies = assemblyCapabilitiesFor(selected.declared, selected.drivers)
+		} else {
+			for name, values := range req.Drivers {
+				var descriptor contract.Descriptor
+				found := false
+				for _, candidate := range all {
+					if candidate.Name == name {
+						descriptor = candidate
+						found = true
+						break
+					}
+				}
+				if !found {
+					return selection{}, fmt.Errorf("unknown capability %q", name)
+				}
+				for _, driver := range values {
+					if !slices.Contains(descriptor.Drivers, driver) {
+						return selection{}, fmt.Errorf("unknown driver %q for capability %q (available: %s)",
+							driver, name, strings.Join(descriptor.Drivers, ", "))
+					}
+				}
+				selected.drivers[name] = slices.Clone(values)
+			}
+			selected.assemblies = slices.Clone(assemblyValue.Capabilities)
 		}
-		selected.assemblies = slices.Clone(assemblyValue.Capabilities)
 	} else {
 		selected.support = "experimental"
 		selected.shape = req.Shape
@@ -84,9 +123,17 @@ func resolveSelection(root string, req Request) (selection, error) {
 		if err := validateShape(selected.shape); err != nil {
 			return selection{}, err
 		}
-		names, overrides, err := parseWith(req.With)
-		if err != nil {
-			return selection{}, err
+		var names []string
+		overrides := map[string]string{}
+		if req.With != "" {
+			var err error
+			names, overrides, err = parseWith(req.With)
+			if err != nil {
+				return selection{}, err
+			}
+			if err := rejectBaseServiceWith(names, all); err != nil {
+				return selection{}, err
+			}
 		}
 		requestedDrivers := cloneDrivers(req.Drivers)
 		for name, driver := range overrides {
@@ -122,7 +169,8 @@ func allDescriptors() ([]contract.Descriptor, map[string]bool) {
 	for _, descriptor := range all {
 		inCatalog[descriptor.Name] = true
 	}
-	for _, item := range full.Assembly().Capabilities {
+	fullProfile, _ := profilemeta.Lookup("full")
+	for _, item := range fullProfile.Capabilities {
 		if inCatalog[item.Descriptor.Name] {
 			continue
 		}
@@ -138,16 +186,17 @@ func CompositionDescriptors() []contract.Descriptor {
 	return all
 }
 
-func lookupProfile(name string) (assembly.Assembly, error) {
-	return registry.Lookup(name)
+func lookupProfile(name string) (profilemeta.Profile, error) {
+	return profilemeta.Lookup(name)
 }
 
-func assemblyCapabilitiesFor(names []string, drivers map[string][]string) []assembly.Capability {
-	byName := map[string]assembly.Capability{}
-	for _, item := range full.Assembly().Capabilities {
+func assemblyCapabilitiesFor(names []string, drivers map[string][]string) []profilemeta.Capability {
+	byName := map[string]profilemeta.Capability{}
+	fullProfile, _ := profilemeta.Lookup("full")
+	for _, item := range fullProfile.Capabilities {
 		byName[item.Descriptor.Name] = item
 	}
-	out := make([]assembly.Capability, 0, len(names))
+	out := make([]profilemeta.Capability, 0, len(names))
 	for _, name := range names {
 		item := byName[name]
 		item.Drivers = slices.Clone(drivers[name])
@@ -158,6 +207,7 @@ func assemblyCapabilitiesFor(names []string, drivers map[string][]string) []asse
 
 func parseWith(value string) ([]string, map[string]string, error) {
 	var names []string
+	seen := map[string]bool{}
 	overrides := map[string]string{}
 	for _, item := range strings.Split(value, ",") {
 		item = strings.TrimSpace(item)
@@ -169,20 +219,60 @@ func parseWith(value string) ([]string, map[string]string, error) {
 		if name == "" {
 			return nil, nil, fmt.Errorf("--with contains an empty capability")
 		}
+		if hasDriver {
+			driver = strings.TrimSpace(driver)
+			if driver == "" {
+				return nil, nil, fmt.Errorf("capability %q has an empty driver", name)
+			}
+		}
+		if seen[name] {
+			message := fmt.Sprintf("duplicate capability %q in --with: capability %q appears more than once", name, name)
+			if hasDriver {
+				if previous, ok := overrides[name]; ok && previous != driver {
+					message = fmt.Sprintf("duplicate capability %q in --with: capability %q selects two drivers (%q and %q)", name, name, previous, driver)
+				}
+			}
+			return nil, nil, &capability.Error{Diagnostics: []capability.Diagnostic{{
+				Phase:      capability.PhaseInput,
+				Code:       capability.CodeDuplicateCapability,
+				Capability: name,
+				Path:       "--with",
+				Message:    message,
+				Fix:        "remove the duplicate capability from --with",
+			}}}
+		}
+		seen[name] = true
 		names = append(names, name)
 		if !hasDriver {
 			continue
 		}
-		driver = strings.TrimSpace(driver)
-		if driver == "" {
-			return nil, nil, fmt.Errorf("capability %q has an empty driver", name)
-		}
-		if previous, ok := overrides[name]; ok && previous != driver {
-			return nil, nil, fmt.Errorf("capability %q selects two drivers (%q and %q)", name, previous, driver)
-		}
 		overrides[name] = driver
 	}
 	return names, overrides, nil
+}
+
+func rejectBaseServiceWith(names []string, all []contract.Descriptor) error {
+	known := make(map[string]bool, len(all))
+	for _, descriptor := range all {
+		known[descriptor.Name] = true
+	}
+	for _, name := range names {
+		if known[name] {
+			continue
+		}
+		switch name {
+		case "db", "redis", "kafka", "rabbitmq", "s3":
+			return &capability.Error{Diagnostics: []capability.Diagnostic{{
+				Phase:      capability.PhaseInput,
+				Code:       capability.CodeUnknownCapability,
+				Capability: name,
+				Path:       "--with",
+				Message:    fmt.Sprintf("unknown capability %q: base services are selected with --services, not --with", name),
+				Fix:        "use --services=" + name + " (for queue/storage ports use queue:kafka, queue:rabbitmq or storage:s3)",
+			}}}
+		}
+	}
+	return nil
 }
 
 func validateShape(shape string) error {
@@ -254,28 +344,57 @@ func uniqueSorted(values []string) []string {
 	return slices.Compact(values)
 }
 
-// resolvePresetSelection 把预设解析成一次生成选择。
+// resolvePresetSelection 把预设解析成一次生成选择，并叠加 --with。
 //
-// 与 --with 的差别只有两处：能力集/驱动集来自预设（不是用户手敲），
-// 并把 template 记为预设名，使 manifest 能区分"预设起点"与"专家组合"。
+// 预设只是基线：--with 在其上追加能力或替换已有能力的驱动，不再与预设互斥。
+// 最终 support/template 由 MatchSupport 按生效集合匹配，而不是选择器写法。
 // 其余（编译闭包、迁移携带、拓扑序）全部复用同一套 completeSelection。
-func resolvePresetSelection(root string, preset Preset) (selection, error) {
+func resolvePresetSelection(root string, preset Preset, req Request) (selection, error) {
 	all, inCatalog := allDescriptors()
+	shape := req.Shape
+	if shape == "" {
+		shape = preset.Name
+	}
+	if err := validateShape(shape); err != nil {
+		return selection{}, err
+	}
+	capabilities := slices.Clone(preset.Capabilities)
+	drivers := cloneDrivers(preset.Drivers)
+	for name, values := range req.Drivers {
+		drivers[name] = slices.Clone(values)
+	}
+	if req.With != "" {
+		names, overrides, err := parseWith(req.With)
+		if err != nil {
+			return selection{}, err
+		}
+		if err := rejectBaseServiceWith(names, all); err != nil {
+			return selection{}, err
+		}
+		for _, name := range names {
+			if !slices.Contains(capabilities, name) {
+				capabilities = append(capabilities, name)
+			}
+		}
+		for name, driver := range overrides {
+			drivers[name] = []string{driver}
+		}
+	}
 	composed := capability.Compose(all, capability.ComposeRequest{
-		Capabilities:   preset.Capabilities,
-		Drivers:        preset.Drivers,
-		DefaultDrivers: false,
+		Capabilities:   capabilities,
+		Drivers:        drivers,
+		DefaultDrivers: true,
 		Support:        contract.SupportLevel(preset.Support),
 	})
 	if err := composed.Err(); err != nil {
 		return selection{}, err
 	}
 	selected := selection{
-		shape:    preset.Name,
-		template: preset.Name,
-		support:  preset.Support,
-		drivers:  composed.Drivers,
-		ungated:  map[string]bool{},
+		shape:   shape,
+		preset:  preset.Name,
+		support: preset.Support,
+		drivers: composed.Drivers,
+		ungated: map[string]bool{},
 	}
 	if selected.drivers == nil {
 		selected.drivers = map[string][]string{}

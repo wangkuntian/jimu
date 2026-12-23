@@ -9,8 +9,10 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 )
 
-func tracingMiddleware() platformhttp.TracingMiddleware {
-	return func(serviceName string) gin.HandlerFunc {
-		return otelgin.Middleware(serviceName)
+func init() {
+	tracingMiddleware = func() platformhttp.TracingMiddleware {
+		return func(serviceName string) gin.HandlerFunc {
+			return otelgin.Middleware(serviceName)
+		}
 	}
 }

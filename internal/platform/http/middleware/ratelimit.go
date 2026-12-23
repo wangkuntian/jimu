@@ -79,8 +79,10 @@ func (rl *RateLimiter) Limit() gin.HandlerFunc {
 	}
 }
 
-// GlobalRateLimit 全局限流（可配置速率和桶容量）
-func GlobalRateLimit(rps, burst int) gin.HandlerFunc {
+func init() { globalRateLimit = newGlobalRateLimit }
+
+// newGlobalRateLimit 全局限流（可配置速率和桶容量）。
+func newGlobalRateLimit(rps, burst int) gin.HandlerFunc {
 	if rps <= 0 {
 		rps = 100
 	}

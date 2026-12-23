@@ -109,6 +109,15 @@ assert_contains "$build_server_plan" '-X main.version=dev' "VERSION 意外注入
 assert_not_contains "$build_server_plan" 'main.version=v9.9.9' "VERSION 仍影响本机 server 构建"
 build_server_app_version_plan="$(run_make -n build-server APP_VERSION=v1.2.3)"
 assert_contains "$build_server_app_version_plan" '-X main.version=v1.2.3' "APP_VERSION 未注入本机 server 构建"
+assert_contains "$build_server_plan" 'go -C tools run ./profileoverlay' "build-server 未从 tools 模块生成 overlay"
+assert_contains "$build_server_plan" 'go -C tools run ./profileoverlay -tags' "build-server 未生成 profile build tags"
+assert_contains "$build_server_plan" 'go build -tags "$tags" -ldflags' "build-server 未在 root 模块带 profile tags 构建 cmd/server"
+
+build_cli_plan="$(run_make -n build-cli)"
+assert_contains "$build_cli_plan" 'go -C tools run ./profileoverlay' "build-cli 未从 tools 模块生成 overlay"
+assert_contains "$build_cli_plan" 'go -C tools run ./profileoverlay -tags' "build-cli 未生成 profile build tags"
+assert_contains "$build_cli_plan" 'go -C tools build -tags "$tags" -ldflags' "build-cli 未在 tools 模块带 profile tags 构建 cmd/cli"
+assert_not_contains "$build_cli_plan" 'go run ./tools/' "build-cli 仍引用旧 ./tools/ 路径"
 
 up_plan="$(run_make -n up VERSION=v9.9.9)"
 assert_contains "$up_plan" "JIMU_IMAGE=jimu:v9.9.9" "up 未使用版本镜像"
@@ -240,8 +249,10 @@ assert_contains "$dev_plan" 'ENV=dev PROFILE=full ./scripts/dev.sh' "dev 未按 
 bash -n "$ROOT/scripts/dev.sh"
 grep -Fq './deploy/scripts/init-secrets.sh --no-legacy' "$ROOT/scripts/dev.sh" \
   || fail "dev.sh 仍可能迁移旧 .env"
-grep -Fq 'cmd = "go build -overlay=\"$JIMU_OVERLAY\" -o ./tmp/server ./cmd/server"' "$ROOT/.air.toml" \
-  || fail ".air.toml 未使用 JIMU_OVERLAY 构建"
+grep -Fq 'cmd = "go build -tags=\"$JIMU_TAGS\" -overlay=\"$JIMU_OVERLAY\" -o ./tmp/server ./cmd/server"' "$ROOT/.air.toml" \
+  || fail ".air.toml 未使用 JIMU_TAGS/JIMU_OVERLAY 构建"
+grep -Fq 'export JIMU_OVERLAY JIMU_TAGS' "$ROOT/scripts/dev.sh" \
+  || fail "dev.sh 未导出 JIMU_TAGS"
 
 echo "== dev.sh 本机编排 =="
 DEV_BIN="$WORK/dev-bin"
@@ -271,12 +282,14 @@ cat >"$DEV_BIN/go" <<'FAKE_GO'
 set -euo pipefail
 printf 'go %s\n' "$*" >>"$JIMU_TEST_LOG"
 case "$*" in
-  "run ./tools/profileoverlay full")
+  "-C tools run ./profileoverlay full")
     printf '%s\n' "$JIMU_TEST_OVERLAY"
     ;;
-  "run -overlay=$JIMU_TEST_OVERLAY ./cmd/cli migrate up")
+  "-C tools run ./profileoverlay -tags full")
     ;;
-  "run -overlay=$JIMU_TEST_OVERLAY ./cmd/cli seed")
+  "-C tools run -tags= -overlay=$JIMU_TEST_OVERLAY ./cmd/cli migrate up")
+    ;;
+  "-C tools run -tags= -overlay=$JIMU_TEST_OVERLAY ./cmd/cli seed")
     ;;
   *)
     printf 'unexpected go invocation: %s\n' "$*" >&2
@@ -288,10 +301,10 @@ FAKE_GO
 cat >"$DEV_BIN/air" <<'FAKE_AIR'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'air-env APP_ENV=%s DB_HOST=%s DB_PORT=%s REDIS_ADDR=%s DB_PASSWORD_FILE=%s JWT_SECRET_FILE=%s ENCRYPTION_KEY_FILE=%s AUDIT_HASH_SECRET_FILE=%s ADMIN_PASSWORD_FILE=%s JIMU_OVERLAY=%s JIMU_SECRETS_DIR=%s\n' \
+printf 'air-env APP_ENV=%s DB_HOST=%s DB_PORT=%s REDIS_ADDR=%s DB_PASSWORD_FILE=%s JWT_SECRET_FILE=%s ENCRYPTION_KEY_FILE=%s AUDIT_HASH_SECRET_FILE=%s ADMIN_PASSWORD_FILE=%s JIMU_OVERLAY=%s JIMU_TAGS=%s JIMU_SECRETS_DIR=%s\n' \
   "${APP_ENV-}" "${DB_HOST-}" "${DB_PORT-}" "${REDIS_ADDR-}" "${DB_PASSWORD_FILE-}" "${JWT_SECRET_FILE-}" \
   "${ENCRYPTION_KEY_FILE-}" "${AUDIT_HASH_SECRET_FILE-}" "${ADMIN_PASSWORD_FILE-}" \
-  "${JIMU_OVERLAY-}" "${JIMU_SECRETS_DIR-}" >>"$JIMU_TEST_LOG"
+  "${JIMU_OVERLAY-}" "${JIMU_TAGS-}" "${JIMU_SECRETS_DIR-}" >>"$JIMU_TEST_LOG"
 FAKE_AIR
 
 chmod +x "$DEV_BIN/docker" "$DEV_BIN/go" "$DEV_BIN/air"
@@ -311,25 +324,29 @@ grep -Fq 'docker volume inspect jimu-mariadb-data' "$DEV_LOG" \
   || fail "dev.sh 未通过初始化脚本探测 Secret 状态"
 grep -Fq "docker compose --project-directory $ROOT --env-file /dev/null -f deploy/compose/docker-compose.yml up -d --wait mariadb redis" "$DEV_LOG" \
   || fail "dev.sh 未等待 mariadb/redis 健康"
-grep -Fq 'go run ./tools/profileoverlay full' "$DEV_LOG" \
+grep -Fq 'go -C tools run ./profileoverlay full' "$DEV_LOG" \
   || fail "dev.sh 未生成 PROFILE overlay"
-grep -Fq "go run -overlay=$DEV_OVERLAY ./cmd/cli migrate up" "$DEV_LOG" \
+grep -Fq 'go -C tools run ./profileoverlay -tags full' "$DEV_LOG" \
+  || fail "dev.sh 未生成 PROFILE build tags"
+grep -Fq "go -C tools run -tags= -overlay=$DEV_OVERLAY ./cmd/cli migrate up" "$DEV_LOG" \
   || fail "dev.sh 未执行 CLI migrate up"
-grep -Fq "go run -overlay=$DEV_OVERLAY ./cmd/cli seed" "$DEV_LOG" \
+grep -Fq "go -C tools run -tags= -overlay=$DEV_OVERLAY ./cmd/cli seed" "$DEV_LOG" \
   || fail "dev.sh 未执行 CLI seed"
-grep -Fq "air-env APP_ENV=dev DB_HOST=127.0.0.1 DB_PORT=13306 REDIS_ADDR=127.0.0.1:16379 DB_PASSWORD_FILE=$DEV_SECRETS/db_password.txt JWT_SECRET_FILE=$DEV_SECRETS/jwt_secret.txt ENCRYPTION_KEY_FILE=$DEV_SECRETS/encryption_key.txt AUDIT_HASH_SECRET_FILE=$DEV_SECRETS/audit_hash_secret.txt ADMIN_PASSWORD_FILE=$DEV_SECRETS/admin_password.txt JIMU_OVERLAY=$DEV_OVERLAY JIMU_SECRETS_DIR=$DEV_SECRETS" "$DEV_LOG" \
+grep -Fq "air-env APP_ENV=dev DB_HOST=127.0.0.1 DB_PORT=13306 REDIS_ADDR=127.0.0.1:16379 DB_PASSWORD_FILE=$DEV_SECRETS/db_password.txt JWT_SECRET_FILE=$DEV_SECRETS/jwt_secret.txt ENCRYPTION_KEY_FILE=$DEV_SECRETS/encryption_key.txt AUDIT_HASH_SECRET_FILE=$DEV_SECRETS/audit_hash_secret.txt ADMIN_PASSWORD_FILE=$DEV_SECRETS/admin_password.txt JIMU_OVERLAY=$DEV_OVERLAY JIMU_TAGS= JIMU_SECRETS_DIR=$DEV_SECRETS" "$DEV_LOG" \
   || fail "air 未收到完整的本地开发环境"
 
 line_number() {
   awk -v needle="$1" 'index($0, needle) { print NR; exit }' "$DEV_LOG"
 }
 compose_line="$(line_number 'up -d --wait mariadb redis')"
-overlay_line="$(line_number 'go run ./tools/profileoverlay full')"
+overlay_line="$(line_number 'go -C tools run ./profileoverlay full')"
+tags_line="$(line_number 'go -C tools run ./profileoverlay -tags full')"
 migrate_line="$(line_number 'cmd/cli migrate up')"
 seed_line="$(line_number 'cmd/cli seed')"
 air_line="$(line_number 'air-env ')"
 [ "$compose_line" -lt "$overlay_line" ] || fail "dev.sh 必须先启动依赖再生成 overlay"
-[ "$overlay_line" -lt "$migrate_line" ] || fail "dev.sh 必须先生成 overlay 再迁移"
+[ "$overlay_line" -lt "$tags_line" ] || fail "dev.sh 必须先解析 overlay 再解析 build tags"
+[ "$tags_line" -lt "$migrate_line" ] || fail "dev.sh 必须在生成 overlay/tags 后迁移"
 [ "$migrate_line" -lt "$seed_line" ] || fail "dev.sh 必须先迁移再 seed"
 [ "$seed_line" -lt "$air_line" ] || fail "dev.sh 必须完成 seed 后才执行 air"
 
@@ -338,8 +355,12 @@ air_line="$(line_number 'air-env ')"
 RELEASE_WORKFLOW="$(cat "$ROOT/.github/workflows/release.yml")"
 for needle in \
   'build-cli:' \
+  'go -C tools build' \
+  '-tags release' \
   './cmd/jimu' \
-  'jimu.BundleVersion' \
+  'make bundle-pack' \
+  'jimu/tools/internal/templatebundle.BundleVersion' \
+  'go -C tools run ./bundlemeta' \
   'template-bundle.json' \
   'sha256sum' \
   'jimu-${GITHUB_REF_NAME}-checksums.txt' \

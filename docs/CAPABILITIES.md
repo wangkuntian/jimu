@@ -6,9 +6,9 @@ Jimu 交付的是**独立 Go 项目**，不是运行时插件系统。生成项�
 
 | 预设 | 支持级别 | 适用场景 | 主要能力 |
 |---|---|---|---|
-| `minimal` | `certified` | 零外部依赖的 HTTP API、BFF、轻量服务 | 最小内核、`/livez`/`/readyz`、`/api/v1/ping`、结构化日志、优雅停机 |
-| `auth` | `certified` | 需要登录和权限的业务服务 | `user`/`access`/`auth`，MySQL、Redis、迁移、seed、管理员初始化 |
-| `full` | `validated` | 完整能力集的起点 | 全部 24 个能力与完整驱动集 |
+| `minimal` | `certified` | 零外部依赖的 HTTP API、BFF、轻量服务 | 最小内核、`/livez`/`/readyz`、`/api/v1/ping`、结构化日志、优雅停机；默认无基础服务，`--services` 可加真实底座 |
+| `auth` | `certified` | 需要登录和权限的业务服务 | `user`/`access`/`auth`，MySQL、Redis、迁移、seed、管理员初始化、默认 Compose |
+| `full` | `validated` | 完整能力集的起点 | 全部 24 个能力、完整驱动集与 db/redis/kafka/rabbitmq/s3 有效基础服务 |
 
 预设是裁剪起点，生成后可用 `jimu capability add` 继续组合。`basic-api` 与 `auth-api` 已在 v0.10.0 退役。
 `add` 接受逗号分隔的批次并按同一份装配集校验一次，所以互相要求的组合必须写在同一批里：
@@ -18,7 +18,7 @@ Jimu 交付的是**独立 Go 项目**，不是运行时插件系统。生成项�
 
 ## experimental 组合
 
-`jimu new --with=<cap>[:<driver>]` 和 `jimu capability add <name>[,<name>...]` 可以组合框架已有能力。该模式标记为 `support: experimental`，不承诺任意组合的兼容性。
+`jimu new --preset=minimal|auth|full` 是官方起点；`--with=<cap>[:<driver>]` 在预设上叠加能力或替换驱动，`--services=db[:mysql|postgres],redis,kafka,rabbitmq,s3` 声明内核基础服务（`--db` 为兼容别名）。支持级别按最终能力+驱动+有效基础服务+db 方言匹配官方预设：精确等价仍为 `certified`/`validated`，额外能力、服务或方言标记为 `experimental`，不承诺任意组合的兼容性。无 HTTP 路由的能力（`breach`/`cache`/`encryption`/`grpc`/`notification`/`outbox`/`search`/`storage`/`ws`）声明 `MountNone`，不要求认证中间件提供者；`--with=<cap>[:<driver>]` 与 `jimu capability add <name>[,<name>...]` 仍按同一套硬预检执行。
 
 | 领域 | 能力 |
 |---|---|
@@ -31,10 +31,10 @@ Jimu 交付的是**独立 Go 项目**，不是运行时插件系统。生成项�
 
 ## 检查与升级
 
-- `jimu check <dir>`：只读检查 manifest、组合依赖、驱动、迁移、配置段和生成计划。
-- `jimu upgrade <dir> --dry-run`：输出 `untouched` / `modified` / `conflict` / `new` / `deleted` 分类。
+- `jimu check <dir>`：只读检查 manifest（写 schema v5，v2/v3/v4 只读转换）、组合依赖、驱动、基础服务、迁移、配置段、旧连接键诊断和生成计划。
+- `jimu upgrade <dir> --dry-run`：按完整生效请求重放并输出 `untouched` / `modified` / `conflict` / `new` / `deleted` 分类。
 - `jimu upgrade <dir> --check`：有冲突时退出非 0，适合用户 CI。
-- `jimu upgrade <dir>`：先备份、再逐文件安装，失败按原字节回滚。
+- `jimu upgrade <dir>`：先备份、再逐文件安装，失败按原字节回滚；显式保留显式服务、db 方言与 `generation`。
 
 详细的升级策略和 CI 示例见[升级](UPGRADING.md)。
 

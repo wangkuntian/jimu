@@ -10,23 +10,28 @@ import (
 	"slices"
 	"strings"
 
-	"jimu/internal/assembly"
-	"jimu/internal/capabilities/catalog"
+	"jimu/internal/buildinfo"
 	"jimu/internal/capability"
-	"jimu/internal/contract"
-	"jimu/internal/profiles"
+	capmeta "jimu/internal/capmeta"
+	catalog "jimu/internal/catalogmeta"
+	contract "jimu/internal/contract/metadata"
+	profilemeta "jimu/internal/profiles/meta"
 	"jimu/tools/generator/manifest"
-
-	"github.com/gin-gonic/gin"
 )
 
 type Request struct {
-	Root     string
+	Root string
+	// Template is the legacy preset selector name kept for internal callers.
 	Template string
-	Profile  string
-	With     string
-	Shape    string
-	Module   string
+	// Preset is the official preset name (--preset; --profile is a hidden alias).
+	Preset  string
+	Profile string
+	With    string
+	Shape   string
+	Module  string
+	// Services and DB carry explicit base service selections (Task 4 wires flags).
+	Services string
+	DB       string
 	// DBDriver 选择编译进项目的数据库驱动（mysql 默认，postgres 可选）。
 	DBDriver  string
 	Framework *manifest.Framework
@@ -41,35 +46,41 @@ type Request struct {
 }
 
 type selection struct {
-	shape      string
-	template   string
-	profile    string
-	support    string
-	dbDriver   string
-	requested  []string
-	autoAdded  []string
-	declared   []string
-	known      []string
-	copy       []string
-	roots      []string
-	migration  []string
-	domain     []string
-	drivers    map[string][]string
-	ungated    map[string]bool
-	assemblies []assembly.Capability
-	generation manifest.Generation
+	shape        string
+	preset       string
+	template     string
+	profile      string
+	support      string
+	dbDriver     string
+	dbDialect    string
+	services     []string
+	baseServices map[contract.BaseService]bool
+	requested    []string
+	autoAdded    []string
+	declared     []string
+	known        []string
+	copy         []string
+	roots        []string
+	migration    []string
+	domain       []string
+	drivers      map[string][]string
+	ungated      map[string]bool
+	assemblies   []profilemeta.Capability
+	generation   manifest.Generation
 }
 
 // Resolution 是 `jimu new --dry-run` 与后续 manifest composition（P0-3）共用的解析摘要。
 type Resolution struct {
-	Requested       []string            `json:"requested"`
-	Resolved        []string            `json:"resolved"`
-	AutoAdded       []string            `json:"auto_added"`
-	Drivers         map[string][]string `json:"drivers"`
-	RuntimeServices []string            `json:"runtime_services"`
-	Migrations      []string            `json:"migrations"`
-	Validity        string              `json:"validity"`
-	Support         string              `json:"support"`
+	Requested    []string            `json:"requested"`
+	Resolved     []string            `json:"resolved"`
+	AutoAdded    []string            `json:"auto_added"`
+	Drivers      map[string][]string `json:"drivers"`
+	Services     []string            `json:"services"`
+	BaseServices []string            `json:"base_services"`
+	DBDialect    string              `json:"db_dialect"`
+	Migrations   []string            `json:"migrations"`
+	Validity     string              `json:"validity"`
+	Support      string              `json:"support"`
 }
 
 // Export 根据框架当前事实生成一份可校验、可复现的 manifest。
@@ -87,44 +98,56 @@ func ExportDetailed(req Request) (manifest.Document, Resolution, error) {
 	if req.Module == "" {
 		return manifest.Document{}, Resolution{}, fmt.Errorf("module is required")
 	}
-	if req.Template == "" && req.Profile == "" && req.With == "" {
-		req.Template = "minimal"
+	if req.Preset != "" && req.Template != "" {
+		return manifest.Document{}, Resolution{}, fmt.Errorf("preset selection cannot be specified more than once")
 	}
-	if req.Template != "" && (req.Profile != "" || req.With != "") {
+	presetName := req.Preset
+	if presetName == "" {
+		presetName = req.Template
+	}
+	if presetName != "" && req.Profile != "" {
 		return manifest.Document{}, Resolution{}, fmt.Errorf("preset selection cannot be combined with another selector")
 	}
-	if req.Template != "" && req.Shape != "" {
-		return manifest.Document{}, Resolution{}, fmt.Errorf("--shape is only valid with --with")
-	}
-	dbDriver, err := normalizeDBDriver(req.DBDriver)
-	if err != nil {
-		return manifest.Document{}, Resolution{}, err
+	if presetName == "" && req.Profile == "" && req.With == "" && req.Services == "" {
+		presetName = "minimal"
 	}
 	var doc manifest.Document
 	var selected selection
-	selected.dbDriver = dbDriver
-	if req.Template != "" {
+	if presetName != "" {
 		var preset Preset
-		preset, err = LookupPreset(req.Template)
+		preset, err = LookupPreset(presetName)
 		if err == nil {
-			selected, err = resolvePresetSelection(root, preset)
-			selected.dbDriver = dbDriver
-			applyDBDriverToSearch(&selected)
+			selected, err = resolvePresetSelection(root, preset, req)
 		}
 	} else {
 		selected, err = resolveSelection(root, req)
-		selected.dbDriver = dbDriver
-		applyDBDriverToSearch(&selected)
 	}
 	if err != nil {
 		return manifest.Document{}, Resolution{}, err
+	}
+	services, err := resolveServices(selected, req)
+	if err != nil {
+		return manifest.Document{}, Resolution{}, err
+	}
+	selected.services = services.Explicit
+	selected.baseServices = services.Base
+	selected.dbDialect = services.DBDialect
+	selected.dbDriver = services.DBDialect
+	applyDBDriverToSearch(&selected)
+	if presetName != "" || req.Profile == "" {
+		applySupportMatch(&selected)
 	}
 	if req.Generation != nil {
 		selected.generation = *req.Generation
 	} else {
-		generationProfile := selected.profile
+		generationProfile := selected.preset
 		if generationProfile == "" {
-			generationProfile = selected.template
+			generationProfile = selected.profile
+		}
+		if generationProfile == "" && req.With == "" {
+			// Services-only requests use shape "app" but inherit minimal
+			// generation defaults (no deploy components, lean runtime).
+			generationProfile = "minimal"
 		}
 		var deploy []string
 		if req.Deploy != "" {
@@ -189,26 +212,33 @@ func resolutionFor(doc manifest.Document, selected selection) Resolution {
 	if doc.Composition != nil {
 		support = doc.Composition.Support
 	}
-	services := map[string]bool{}
-	for _, capability := range doc.Capabilities {
-		for _, service := range capability.RuntimeServices {
-			services[service] = true
-		}
+	baseServices := make([]string, 0)
+	for service := range effectiveBaseServices(selected) {
+		baseServices = append(baseServices, string(service))
 	}
-	serviceNames := make([]string, 0, len(services))
-	for service := range services {
-		serviceNames = append(serviceNames, service)
+	slices.Sort(baseServices)
+	explicit := slices.Clone(selected.services)
+	if explicit == nil {
+		explicit = []string{}
 	}
-	slices.Sort(serviceNames)
+	dialect := selected.dbDialect
+	if dialect == "" {
+		dialect = selected.dbDriver
+	}
+	if dialect == "" {
+		dialect = "mysql"
+	}
 	return Resolution{
-		Requested:       requested,
-		Resolved:        slices.Clone(doc.Selection.Capabilities),
-		AutoAdded:       slices.Clone(selected.autoAdded),
-		Drivers:         cloneDrivers(doc.Selection.Drivers),
-		RuntimeServices: serviceNames,
-		Migrations:      slices.Clone(doc.Report.Migrations),
-		Validity:        string(contract.ValidityValid),
-		Support:         support,
+		Requested:    requested,
+		Resolved:     slices.Clone(doc.Selection.Capabilities),
+		AutoAdded:    slices.Clone(selected.autoAdded),
+		Drivers:      cloneDrivers(doc.Selection.Drivers),
+		Services:     explicit,
+		BaseServices: baseServices,
+		DBDialect:    dialect,
+		Migrations:   slices.Clone(doc.Report.Migrations),
+		Validity:     string(contract.ValidityValid),
+		Support:      support,
 	}
 }
 
@@ -357,14 +387,15 @@ func ExportForAdd(root string, previous manifest.Document, names []string, drive
 	if err != nil {
 		return manifest.Document{}, err
 	}
+	services := strings.Join(previous.Selection.Services, ",")
 	if profile != "" {
 		return Export(Request{
-			Root: root, Profile: profile, Module: module, Drivers: composed.Drivers,
+			Root: root, Profile: profile, Services: services, Module: module, Drivers: composed.Drivers,
 			Generation: &generation, Framework: framework,
 		})
 	}
 	return Export(Request{
-		Root: root, Profile: profile, With: with, Shape: previous.Selection.Shape, Module: module, Drivers: composed.Drivers,
+		Root: root, Profile: profile, With: with, Services: services, Shape: previous.Selection.Shape, Module: module, Drivers: composed.Drivers,
 		Generation: &generation, Framework: framework,
 	})
 }
@@ -386,19 +417,25 @@ func buildDocument(root, module string, selected selection, frameworkOverride *m
 	if err != nil {
 		return manifest.Document{}, err
 	}
+	templatesValue, err := templateActions(root, module, selected)
+	if err != nil {
+		return manifest.Document{}, err
+	}
 	doc := manifest.Document{
 		SchemaVersion: manifest.CurrentSchemaVersion,
+		UserOwned:     []string{"internal/business/"},
 		Framework:     framework,
 		Selection: manifest.Selection{
 			Shape: selected.shape, Template: selected.template, TemplateVersion: templateVersion(selected.template),
 			Profile: selected.profile, Support: selected.support,
 			Capabilities: slices.Clone(selected.declared), Drivers: cloneDrivers(selected.drivers),
+			Services: nonNilStrings(selected.services),
 		},
 		Composition:    compositionFor(selected),
 		Generation:     generationFor(selected),
 		Capabilities:   capabilityFacts(root, selected),
 		Copy:           copyActionsValue,
-		Templates:      templateActions(root, module, selected),
+		Templates:      templatesValue,
 		Merges:         mergeActions(root, selected),
 		Rewrites:       rewriteActions(root, module, selected),
 		Assets:         assetActions(root, selected),
@@ -434,6 +471,7 @@ func compositionFor(selected selection) *manifest.Composition {
 		Resolved:        sortedStrings(selected.declared),
 		AutoAdded:       sortedStrings(selected.autoAdded),
 		Drivers:         cloneDrivers(selected.drivers),
+		BaseServices:    sortedBaseServices(effectiveBaseServices(selected)),
 		Validity:        manifest.CompositionValidityValid,
 		Support:         compositionSupport(selected.support),
 	}
@@ -482,9 +520,9 @@ func frameworkProvenance(root string, override *manifest.Framework) (manifest.Fr
 	if err != nil {
 		return manifest.Framework{}, fmt.Errorf("read framework worktree status: %w", err)
 	}
-	dirty := strings.TrimSpace(status) != "" || profiles.Version == "dev" || strings.Contains(profiles.Version, "-dev")
+	dirty := strings.TrimSpace(status) != "" || buildinfo.Version == "dev" || strings.Contains(buildinfo.Version, "-dev")
 	return manifest.Framework{
-		Module: "jimu", Version: profiles.Version, Commit: commit, Dirty: dirty,
+		Module: "jimu", Version: buildinfo.Version, Commit: commit, Dirty: dirty,
 	}, nil
 }
 
@@ -530,7 +568,7 @@ func capabilityFacts(root string, selected selection) []manifest.Capability {
 			Assets:                  slices.Clone(descriptor.Assets),
 			ProtectedHTTPMiddleware: string(descriptor.ProtectedHTTPMiddleware),
 			MigrationSchemaDeps:     append([]string{}, descriptor.MigrationSchemaDeps...),
-			RuntimeServices:         runtimeServiceNames(effectiveRuntimeServices(descriptor, selected.drivers[descriptor.Name])),
+			BaseServices:            sortedBaseServices(sliceToBaseServiceSet(descriptorBaseServices(descriptor, selected.drivers[descriptor.Name]))),
 		}
 		for _, config := range descriptor.Configs {
 			fact.Configs = append(fact.Configs, config.Section)
@@ -545,27 +583,46 @@ func capabilityFacts(root string, selected selection) []manifest.Capability {
 	return out
 }
 
-func runtimeServiceNames(services []contract.RuntimeService) []string {
-	out := make([]string, len(services))
-	for i, service := range services {
-		out[i] = string(service)
+func sliceToBaseServiceSet(services []contract.BaseService) map[contract.BaseService]bool {
+	out := make(map[contract.BaseService]bool, len(services))
+	for _, service := range services {
+		out[service] = true
 	}
 	return out
 }
 
-// effectiveRuntimeServices 合并能力自身与所选驱动规格声明的运行时服务。
+func sortedBaseServices(services map[contract.BaseService]bool) []string {
+	out := make([]string, 0, len(services))
+	for service, enabled := range services {
+		if !enabled {
+			continue
+		}
+		out = append(out, string(service))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return slices.Clone(values)
+}
+
+// descriptorBaseServices 合并能力自身与所选驱动规格声明的基础服务。
 // 生成项目的 preflight 与 jimu check 都读取这份派生事实。
-func effectiveRuntimeServices(descriptor contract.Descriptor, drivers []string) []contract.RuntimeService {
-	seen := make(map[contract.RuntimeService]bool, len(descriptor.RuntimeServices))
-	var out []contract.RuntimeService
-	appendService := func(service contract.RuntimeService) {
+func descriptorBaseServices(descriptor contract.Descriptor, drivers []string) []contract.BaseService {
+	seen := make(map[contract.BaseService]bool, len(descriptor.BaseServices))
+	var out []contract.BaseService
+	appendService := func(service contract.BaseService) {
 		if seen[service] {
 			return
 		}
 		seen[service] = true
 		out = append(out, service)
 	}
-	for _, service := range descriptor.RuntimeServices {
+	for _, service := range descriptor.BaseServices {
 		appendService(service)
 	}
 	for _, driver := range drivers {
@@ -573,7 +630,7 @@ func effectiveRuntimeServices(descriptor contract.Descriptor, drivers []string) 
 			if spec.Name != driver {
 				continue
 			}
-			for _, service := range spec.RuntimeServices {
+			for _, service := range spec.BaseServices {
 				appendService(service)
 			}
 		}
@@ -603,7 +660,7 @@ func reportSpec(root string, selected selection, routes int) manifest.ReportSpec
 	return spec
 }
 
-func assemblyNames(values []assembly.Capability) []string {
+func assemblyNames(values []profilemeta.Capability) []string {
 	names := make([]string, 0, len(values))
 	for _, value := range values {
 		names = append(names, value.Descriptor.Name)
@@ -611,23 +668,14 @@ func assemblyNames(values []assembly.Capability) []string {
 	return names
 }
 
-func routeCount(root string, caps []assembly.Capability) (int, error) {
-	gin.SetMode(gin.ReleaseMode)
-	result, err := assembly.ProbeAssemblyAt(root, assembly.Assembly{Name: "manifest", Capabilities: caps}, nil)
-	if err != nil {
-		return 0, fmt.Errorf("probe selected assembly: %w", err)
+func routeCount(_ string, caps []profilemeta.Capability) (int, error) {
+	seen := make(map[string]bool, len(caps))
+	total := 0
+	for _, capability := range caps {
+		total += capmeta.RouteCount(capability.Descriptor.Name, seen)
+		seen[capability.Descriptor.Name] = true
 	}
-	return countRoutes(result.Modules), nil
-}
-
-func countRoutes(modules []contract.Module) int {
-	// Route registration is intentionally kept in the adapter. The core manifest package
-	// never imports gin or a framework module.
-	router := gin.New()
-	for _, module := range modules {
-		module.RegisterHTTP(router)
-	}
-	return len(router.Routes())
+	return total, nil
 }
 
 func cloneDrivers(drivers map[string][]string) map[string][]string {

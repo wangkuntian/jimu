@@ -6,6 +6,6 @@ import "jimu/internal/contract"
 // 无 HTTP 路由、无迁移、无 Module 实例；贡献一个 contract.Component（gRPC server）。
 var Descriptor = contract.Descriptor{
 	Name:     "grpc",
-	Mount:    contract.MountProtected,
+	Mount:    contract.MountNone,
 	Consumes: []contract.ConsumedPort{{Name: contract.UserinfoPortName}},
 }

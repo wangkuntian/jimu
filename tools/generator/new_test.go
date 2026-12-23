@@ -33,24 +33,35 @@ func TestNewProjectRejectsSelectionWithoutProtectedMiddlewareProviderBeforeWriti
 	assert.True(t, os.IsNotExist(statErr), "preflight failure must not write the target")
 }
 
+func TestNewProjectAllowsRouteLessWithCacheRedisStorageLocal(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "proj")
+	result, err := newProjectForTest(t, NewOptions{
+		Dir: dir, With: "cache:redis,storage:local", Module: "example.com/proj", NoTidy: true,
+	})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"cache", "storage"}, result.Resolved)
+	assert.NotContains(t, result.Resolved, "auth")
+	assert.NotContains(t, result.Resolved, "apikey")
+}
+
 func TestNewProjectMinimalPresetHasNoCapabilitiesOrServices(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "min")
-	result, err := NewProject(NewOptions{
+	result, err := newProjectForTest(t, NewOptions{
 		Dir: dir, Template: "minimal", Module: "example.com/min",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "minimal", result.Template)
 	assert.Equal(t, "certified", result.Support)
 	assert.Empty(t, result.Resolved, "minimal must resolve zero capabilities")
-	assert.Empty(t, result.Services, "minimal must not require runtime services")
+	assert.Empty(t, result.Services, "minimal has no explicit services")
+	assert.Empty(t, result.BaseServices, "minimal must not require runtime services")
 
 	for _, rel := range []string{
 		"cmd/server/main.go",
 		"cmd/cli/main.go",
 		"internal/platform/http/server.go",
 		"internal/assembly/assembly.go",
-		"internal/app/container_nodb.go",
-		"internal/profiles/seed_nodb.go",
+		"internal/profiles/profiles.go",
 		"Makefile",
 		"go.mod",
 		".jimu/manifest.json",
@@ -72,6 +83,7 @@ func TestNewProjectMinimalPresetHasNoCapabilitiesOrServices(t *testing.T) {
 		"internal/platform/db",
 		"internal/assembly/portflow.go",
 		"internal/assembly/portflow_test.go",
+		"internal/assembly/portflow_probe_test.go",
 		"internal/capability/compose.go",
 		"internal/capability/diagnostic.go",
 		"internal/contract/client.go",
@@ -142,6 +154,8 @@ func TestNewProjectMinimalPresetHasNoCapabilitiesOrServices(t *testing.T) {
 		assert.NoFileExists(t, filepath.Join(dir, filepath.FromSlash(rel)), "minimal must not contain %s", rel)
 	}
 	assertManifestProvenance(t, dir, "minimal")
+	assertNoEmptyStubFiles(t, dir)
+	assert.NoFileExists(t, filepath.Join(dir, "internal/profiles/minimal/drivers.go"))
 }
 
 func TestNewProjectMinimalCanSelectStandardRuntime(t *testing.T) {
@@ -216,15 +230,18 @@ func TestNewProjectMinimalObservabilityScriptFollowsDeployComponent(t *testing.T
 
 func TestNewProjectAuthPresetCarriesAuthCapabilities(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "auth")
-	result, err := NewProject(NewOptions{
+	result, err := newProjectForTest(t, NewOptions{
 		Dir: dir, Template: "auth", Module: "example.com/auth",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "auth", result.Template)
+	assertNoEmptyStubFiles(t, dir)
 	assert.Equal(t, "certified", result.Support)
 	assert.ElementsMatch(t, []string{"user", "access", "auth"}, result.Resolved)
-	assert.Contains(t, result.Services, "mysql")
-	assert.Contains(t, result.Services, "redis")
+	assert.Empty(t, result.Services)
+	assert.Contains(t, result.BaseServices, "db")
+	assert.Contains(t, result.BaseServices, "redis")
+	assert.Equal(t, "mysql", result.DBDialect)
 
 	for _, rel := range []string{
 		"internal/capabilities/user",
@@ -242,6 +259,7 @@ func TestNewProjectAuthPresetCarriesAuthCapabilities(t *testing.T) {
 		"internal/app/container_db.go",
 		"internal/platform/scheduler/mysql_store.go",
 		"internal/profiles/seed_db.go",
+		"internal/profiles/profiles.go",
 		"deploy/compose/docker-compose.yml",
 		"deploy/backup/Dockerfile",
 		"deploy/scripts/backup.sh",
@@ -419,17 +437,19 @@ func TestNewProjectAuthMemoryDriverNeedsNoRedis(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.NotContains(t, result.Services, "redis")
+	assert.NotContains(t, result.BaseServices, "redis")
 	assert.DirExists(t, filepath.Join(dir, "internal/capabilities/auth/memory"))
 	assert.NoDirExists(t, filepath.Join(dir, "internal/capabilities/auth/redis"))
 }
 
 func TestNewProjectFullPresetCarriesEveryCapability(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "full")
-	result, err := NewProject(NewOptions{
+	result, err := newProjectForTest(t, NewOptions{
 		Dir: dir, Template: "full", Module: "example.com/full",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "full", result.Template)
+	assertNoEmptyStubFiles(t, dir)
 	assert.Equal(t, "validated", result.Support)
 	assert.Len(t, result.Resolved, 24, "full must resolve every framework capability")
 
@@ -511,6 +531,15 @@ func TestNewProjectDriverSelectionMatchesGeneratedConfig(t *testing.T) {
 	assert.Equal(t, "memory", generatedConfigValue(t, dir, "configs/app.yaml", "cache.driver"))
 	assert.Equal(t, "memory", generatedConfigValue(t, dir, "deploy/helm/values.yaml", "cache.driver"))
 	assert.Equal(t, "s3", generatedConfigValue(t, dir, "deploy/helm/values.yaml", "storage.type"))
+	assert.Equal(t, "combo-secrets", generatedConfigValue(t, dir, "deploy/helm/values.yaml", "s3.existingSecret"),
+		"s3.existingSecret must follow project-scoped secret naming so Helm rewrite can update it")
+	helmSecret := string(readFileForTest(t, filepath.Join(dir, "deploy/helm/templates/secret.yaml")))
+	assert.Contains(t, helmSecret, `include "jimu.existingSecret"`)
+	assert.Contains(t, helmSecret, "S3_ACCESS_KEY")
+	k8sConfig := string(readFileForTest(t, filepath.Join(dir, "deploy/k8s/configmap.yaml")))
+	k8sSecret := string(readFileForTest(t, filepath.Join(dir, "deploy/k8s/secret.yaml")))
+	assert.Contains(t, k8sConfig, "S3_ENDPOINT")
+	assert.Contains(t, k8sSecret, "S3_ACCESS_KEY")
 }
 
 func TestNewProjectLeavesNoPartialTreeOnFailure(t *testing.T) {
@@ -600,25 +629,19 @@ func TestNewProjectCopiesKernelAndSelectedCapabilities(t *testing.T) {
 		assert.True(t, os.IsNotExist(statErr), "未选中驱动 queue/%s 不应出现", drv)
 	}
 
-	// S2 迁移携带：tenant 带 migrations/ + domain/（app/seed 的编译期依赖）+ 生成的 module.go；
-	// application/infrastructure/interfaces/wire/cli 仍不复制。
+	// S2 迁移携带：tenant 只带 migrations/ + domain/（app/seed 的编译期依赖）；迁移描述符与
+	// 迁移内容由生成版 metadata catalog 持有，不再生成不可达的 tenant/module.go。
 	assert.DirExists(t, filepath.Join(dir, "internal/capabilities/tenant/migrations"))
 	assert.DirExists(t, filepath.Join(dir, "internal/capabilities/tenant/domain"))
-	assert.FileExists(t, filepath.Join(dir, "internal/capabilities/tenant/module.go"))
-	for _, absent := range []string{"wire.go", "cli", "application", "infrastructure", "interfaces"} {
+	for _, absent := range []string{"module.go", "wire.go", "cli", "application", "infrastructure", "interfaces"} {
 		_, statErr := os.Stat(filepath.Join(dir, "internal/capabilities/tenant", absent))
 		assert.True(t, os.IsNotExist(statErr), "迁移携带目录不应有 %s", absent)
 	}
 
-	// go.mod 的 module 指令已重写，且生成的 tenant/module.go 自带 Descriptor。
+	// go.mod 的 module 指令已重写。
 	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	require.NoError(t, err)
 	assert.Contains(t, string(gomod), "module example.com/proj")
-	tenantModule, err := os.ReadFile(filepath.Join(dir, "internal/capabilities/tenant/module.go"))
-	require.NoError(t, err)
-	assert.Contains(t, string(tenantModule), `Name:       "tenant"`)
-	assert.Contains(t, string(tenantModule), "Owns:")
-	assert.Contains(t, string(tenantModule), "//go:embed migrations")
 
 	// 全树不得残留框架 module path（精确判据：protobuf rawDesc/Metadata 里的 proto 文件名显式放行）。
 	assertNoStaleModulePath(t, dir)

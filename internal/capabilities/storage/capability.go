@@ -9,11 +9,11 @@ const PortName = contract.StoragePortName
 // 无 HTTP 路由、无迁移、无 Module 实例，只把 Storage 暴露为端口供 uploadsec 消费。
 var Descriptor = contract.Descriptor{
 	Name:     "storage",
-	Mount:    contract.MountProtected,
+	Mount:    contract.MountNone,
 	Drivers:  []string{"local", "s3"},
 	Provides: []contract.ProvidedPort{{Name: PortName}},
 	DriverSpecs: []contract.DriverSpec{
 		{Name: "local"},
-		{Name: "s3"},
+		{Name: "s3", BaseServices: []contract.BaseService{contract.BaseServiceS3}},
 	},
 }

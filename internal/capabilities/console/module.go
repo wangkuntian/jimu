@@ -59,9 +59,9 @@ var Descriptor = contract.Descriptor{
 	Name:     "console",
 	Requires: []string{"auth", "access"},
 	Mount:    contract.MountSelfManaged,
-	RuntimeServices: []contract.RuntimeService{
-		contract.RuntimeServiceMySQL,
-		contract.RuntimeServiceRedis,
+	BaseServices: []contract.BaseService{
+		contract.BaseServiceDatabase,
+		contract.BaseServiceRedis,
 	},
 	Consumes: []contract.ConsumedPort{{Name: "ws"}},
 	Permissions: []contract.Permission{

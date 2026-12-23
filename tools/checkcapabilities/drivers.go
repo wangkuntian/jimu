@@ -157,16 +157,55 @@ func checkDriverAvailability(root string, descs []contract.Descriptor) error {
 	return nil
 }
 
+// kernelBoundaryPackages 是能力核心闭包检查的边界包：内核装配层（assembly/app）会合法
+// 引用各基础服务客户端（kafkaclient/rabbitmqclient/s3client），它们带入的重型依赖
+// 不属于能力核心自身的闭包。检查在这些包处停止展开，避免把内核客户端的 SDK 记到能力头上。
+var kernelBoundaryPackages = map[string]bool{
+	modulePath + "/internal/assembly": true,
+	modulePath + "/internal/app":      true,
+}
+
+// capabilityCorePackages 返回从能力核心包出发、沿生产 import 图可达的包（排序）。
+// 遇 kernelBoundaryPackages 时不继续展开其依赖；边界包本身仍在结果中。
+func capabilityCorePackages(closure map[string][]string, root string) []string {
+	seen := map[string]bool{}
+	stack := []string{root}
+	for len(stack) > 0 {
+		pkg := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[pkg] {
+			continue
+		}
+		seen[pkg] = true
+		if pkg != root && kernelBoundaryPackages[pkg] {
+			continue
+		}
+		for _, dep := range closure[pkg] {
+			if !seen[dep] {
+				stack = append(stack, dep)
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for pkg := range seen {
+		out = append(out, pkg)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // checkCoreClosures 断言②：有可用集的能力，其核心包（./internal/capabilities/<cap>）的
 // 生产 import 闭包里不得出现任何驱动包，也不得出现重型第三方依赖 —— 否则「驱动可插拔」
-// 名存实亡（核心仍把重型依赖编进闭包）。
+// 名存实亡（核心仍把重型依赖编进闭包）。内核装配层（assembly/app）边界不展开，见
+// kernelBoundaryPackages。
 func checkCoreClosures(root string, descs []contract.Descriptor, available map[string]bool) error {
 	for _, capName := range driverCapabilities(descs) {
+		corePkg := modulePath + "/internal/capabilities/" + capName
 		closure, err := closureImports(root, "./internal/capabilities/"+capName)
 		if err != nil {
 			return fmt.Errorf("load closure of capability %q: %w", capName, err)
 		}
-		for _, pkg := range slices.Sorted(maps.Keys(closure)) {
+		for _, pkg := range capabilityCorePackages(closure, corePkg) {
 			if available[pkg] {
 				return fmt.Errorf("capability %q core imports driver package %s", capName, pkg)
 			}

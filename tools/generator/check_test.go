@@ -56,6 +56,47 @@ func TestCheckProjectFastWarnsOnManagedDriftWithoutFailing(t *testing.T) {
 	assert.Equal(t, before, hashTree(t, dir), "drift warnings must not write the project")
 }
 
+func TestCheckIgnoresUserOwnedDrift(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "proj")
+	_, err := newProjectForTest(t, NewOptions{
+		Dir: dir, Template: "minimal", Module: "example.com/proj",
+	})
+	require.NoError(t, err)
+	edited := readProjectFile(t, dir, businessSeedRel) + "\n// user edit\n"
+	writeProjectFile(t, dir, businessSeedRel, edited)
+	writeProjectFile(t, dir, "internal/business/jwt.go", "package business\n// custom\n")
+	before := hashTree(t, dir)
+
+	result, err := CheckProject(CheckOptions{Dir: dir, From: FrameworkRoot()})
+	require.NoError(t, err)
+	assert.Equal(t, CheckStatusPassed, result.Status(), "diagnostics: %#v", result.Diagnostics)
+	assert.Empty(t, result.Diagnostics)
+	for _, file := range result.ManagedFiles {
+		assert.False(t, strings.HasPrefix(file.Path, "internal/business/"), "user-owned path reported as managed: %s", file.Path)
+	}
+	require.NotNil(t, result.Upgrade)
+	assert.Equal(t, string(upgradeplan.StatusUpToDate), result.Upgrade.Status)
+	assert.Equal(t, before, hashTree(t, dir), "check must stay read-only")
+}
+
+func TestCheckReportsMissingBusinessSeed(t *testing.T) {
+	dir := generateForTest(t, NewOptions{Template: "minimal"})
+	require.NoError(t, os.Remove(filepath.Join(dir, filepath.FromSlash(businessSeedRel))))
+
+	result, err := CheckProject(CheckOptions{Dir: dir, From: FrameworkRoot()})
+	require.NoError(t, err)
+	assert.Equal(t, CheckStatusWarnings, result.Status())
+	assert.Contains(t, diagnosticCodes(result), "user_owned_seed_missing")
+	for _, file := range result.ManagedFiles {
+		assert.NotEqual(t, businessSeedRel, file.Path)
+	}
+	require.NotNil(t, result.Upgrade)
+	assert.Equal(t, string(upgradeplan.StatusUpgradeAvailable), result.Upgrade.Status)
+	assert.True(t, slices.ContainsFunc(result.Upgrade.Entries, func(entry upgradeplan.Entry) bool {
+		return entry.Path == businessSeedRel && entry.Category == upgradeplan.New && entry.Action == upgradeplan.ActionInstall
+	}))
+}
+
 func TestCheckProjectFastReportsOldFixtureUpgradeTargetWithoutWriting(t *testing.T) {
 	fixture := upgradeFixtureCases[0]
 	dir := prepareUpgradeFixture(t, fixture, "lifecycle-check")
@@ -89,6 +130,9 @@ func TestCheckProjectReturnsStructuredManifestFailure(t *testing.T) {
 }
 
 func TestCheckProjectDeepFailureIsReadOnly(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs deep check build/test; skipped in -short")
+	}
 	dir := generateForTest(t, NewOptions{Template: "minimal"})
 	testPath := filepath.Join(dir, "internal", "platform", "health", "health_deep_failure_test.go")
 	require.NoError(t, os.WriteFile(testPath, []byte("package health\n\nimport \"testing\"\n\nfunc TestHealthDeepFailure(t *testing.T) { t.Fatal(\"intentional deep failure\") }\n"), 0o644))
@@ -105,6 +149,9 @@ func TestCheckProjectDeepFailureIsReadOnly(t *testing.T) {
 }
 
 func TestCheckProjectDeepSupportsCertifiedTemplates(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs deep check build/test; skipped in -short")
+	}
 	for _, template := range []string{"minimal", "auth"} {
 		t.Run(template, func(t *testing.T) {
 			// 两个子用例各自生成独立临时目录、独立 go build/test，没有共享状态；
@@ -132,6 +179,63 @@ func TestCheckProjectDeepSupportsCertifiedTemplates(t *testing.T) {
 			assert.Equal(t, before, hashTree(t, dir), "deep check must be read-only")
 		})
 	}
+}
+
+func TestYAMLKeyPathsIncludesSequenceMappingKeys(t *testing.T) {
+	paths := yamlKeyPaths([]byte("queue:\n  kafka:\n    - brokers: [\"k:9092\"]\nstorage:\n  - bucket: demo\n"))
+	require.True(t, paths["queue.kafka.brokers"])
+	require.True(t, paths["storage.bucket"])
+}
+
+func TestLegacyConfigKeyDiagnostic(t *testing.T) {
+	dir := generateForTest(t, NewOptions{Template: "minimal"})
+	config := filepath.Join(dir, "configs", "app.yaml")
+	content, err := os.ReadFile(config)
+	require.NoError(t, err)
+	legacy := `
+queue:
+  kafka:
+    brokers: ["legacy:9092"]
+  rabbitmq:
+    url: "amqp://legacy"
+storage:
+  endpoint: "http://legacy:9000"
+  region: "us-east-1"
+  bucket: "legacy"
+  access_key: "legacy-key"
+  secret_key: "legacy-secret"
+  path_style: true
+`
+	updated := append(slices.Clone(content), []byte(legacy)...)
+	require.NoError(t, os.WriteFile(config, updated, 0o644))
+	before := hashTree(t, dir)
+
+	result, err := CheckProject(CheckOptions{Dir: dir, From: FrameworkRoot()})
+	require.NoError(t, err)
+	assert.False(t, result.HasErrors())
+	assert.True(t, result.HasWarnings())
+	legacyDiagnostics := slices.DeleteFunc(slices.Clone(result.Diagnostics), func(diagnostic CheckDiagnostic) bool {
+		return diagnostic.Code != "legacy_config_key"
+	})
+	require.Len(t, legacyDiagnostics, len(legacyConfigKeys))
+	for _, diagnostic := range legacyDiagnostics {
+		assert.Equal(t, CheckSeverityWarning, diagnostic.Severity)
+		assert.Equal(t, "configs/app.yaml", diagnostic.Path)
+	}
+	assert.True(t, slices.ContainsFunc(legacyDiagnostics, func(diagnostic CheckDiagnostic) bool {
+		return strings.Contains(diagnostic.Message, "queue.kafka.brokers") &&
+			strings.Contains(diagnostic.Fix, "kafka.brokers")
+	}))
+	assert.True(t, slices.ContainsFunc(legacyDiagnostics, func(diagnostic CheckDiagnostic) bool {
+		return strings.Contains(diagnostic.Message, "storage.bucket") &&
+			strings.Contains(diagnostic.Fix, "s3.bucket")
+	}))
+	assert.Equal(t, before, hashTree(t, dir), "legacy config diagnostics must not rewrite user config")
+
+	plan, err := PlanUpgrade(UpgradeOptions{Dir: dir, From: FrameworkRoot(), NoTidy: true})
+	require.NoError(t, err)
+	assert.Len(t, plan.Diagnostics, len(legacyConfigKeys))
+	assert.Equal(t, before, hashTree(t, dir), "upgrade planning must not rewrite legacy config keys")
 }
 
 func diagnosticCodes(result *CheckResult) []string {

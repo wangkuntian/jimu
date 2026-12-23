@@ -6,23 +6,30 @@ import (
 	"fmt"
 
 	"jimu/internal/capabilities/catalog"
-	"jimu/internal/contract"
-	"jimu/internal/profiles/selected"
+	contract "jimu/internal/contract/metadata"
 )
 
 var errNoCatalogCapabilities = errors.New("profile declares no catalog capabilities")
 
+const profileName = {{ printf "%q" .ProfileName }}
+
+var declaredNames = []string{
+{{- range .Declared }}
+	{{ printf "%q" . }},
+{{- end }}
+}
+
 func activeDescriptors() ([]contract.Descriptor, error) {
-	declared := make(map[string]bool, len(selected.Declared))
-	for _, name := range selected.Declared {
+	declared := make(map[string]bool, len(declaredNames))
+	for _, name := range declaredNames {
 		declared[name] = true
 	}
-	return resolveActive(selected.Name, declared)
+	return resolveActive(profileName, declared)
 }
 
 func declaredDescriptors() ([]contract.Descriptor, error) {
-	declared := make(map[string]bool, len(selected.Declared))
-	for _, name := range selected.Declared {
+	declared := make(map[string]bool, len(declaredNames))
+	for _, name := range declaredNames {
 		declared[name] = true
 	}
 	if len(declared) == 0 {
@@ -35,7 +42,7 @@ func declaredDescriptors() ([]contract.Descriptor, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%w: %q", errNoCatalogCapabilities, selected.Name)
+		return nil, fmt.Errorf("%w: %q", errNoCatalogCapabilities, profileName)
 	}
 	return out, nil
 }

@@ -1,5 +1,8 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
+  "user_owned": [
+    "internal/business/"
+  ],
   "framework": {
     "module": "jimu",
     "version": "dev",
@@ -24,10 +27,11 @@
         "redis",
         "memory"
       ]
-    }
+    },
+    "services": []
   },
   "composition": {
-    "contract_version": "v0.1",
+    "contract_version": "v0.2",
     "requested": [
       "access",
       "auth",
@@ -49,6 +53,10 @@
         "memory"
       ]
     },
+    "base_services": [
+      "db",
+      "redis"
+    ],
     "validity": "valid",
     "support": "experimental"
   },
@@ -118,8 +126,8 @@
       "migration_schema_deps": [
         "tenant"
       ],
-      "runtime_services": [
-        "mysql"
+      "base_services": [
+        "db"
       ]
     },
     {
@@ -223,8 +231,8 @@
       "migration_schema_deps": [
         "tenant"
       ],
-      "runtime_services": [
-        "mysql"
+      "base_services": [
+        "db"
       ]
     },
     {
@@ -300,8 +308,8 @@
       "assets": null,
       "protected_http_middleware": "",
       "migration_schema_deps": [],
-      "runtime_services": [
-        "mysql"
+      "base_services": [
+        "db"
       ]
     },
     {
@@ -338,8 +346,8 @@
       "assets": null,
       "protected_http_middleware": "primary",
       "migration_schema_deps": [],
-      "runtime_services": [
-        "mysql",
+      "base_services": [
+        "db",
         "redis"
       ]
     },
@@ -352,14 +360,14 @@
       "owns": null,
       "configs": null,
       "permissions": null,
-      "mount": "protected",
+      "mount": "none",
       "migrations": [],
       "drivers": null,
       "assets": null,
       "protected_http_middleware": "",
       "migration_schema_deps": [],
-      "runtime_services": [
-        "mysql"
+      "base_services": [
+        "db"
       ]
     },
     {
@@ -371,13 +379,13 @@
       "owns": null,
       "configs": null,
       "permissions": null,
-      "mount": "protected",
+      "mount": "none",
       "migrations": [],
       "drivers": null,
       "assets": null,
       "protected_http_middleware": "",
       "migration_schema_deps": [],
-      "runtime_services": []
+      "base_services": []
     }
   ],
   "copy": [
@@ -390,9 +398,11 @@
         "db/postgres.go",
         "db/postgres_test.go",
         "http/middleware/observability_lean.go",
-        "http/middleware/ratelimit_lean.go",
         "cachemem",
-        "observability"
+        "kafkaclient",
+        "observability",
+        "rabbitmqclient",
+        "s3client"
       ]
     },
     {
@@ -401,16 +411,18 @@
       "optional": false,
       "include": [],
       "exclude": [
-        "bootstrap_metrics_empty.go",
+        "bootstrap_kafka.go",
         "bootstrap_otel.go",
-        "bootstrap_redis_empty.go",
-        "container_mysql_store_nodb.go",
-        "container_nodb.go",
+        "bootstrap_rabbitmq.go",
+        "bootstrap_s3.go",
+        "container_kafka.go",
+        "container_kafka_test.go",
         "container_otel.go",
         "container_otel_db.go",
-        "container_otel_nodb.go",
-        "container_redis_empty.go",
-        "container_runtime_empty.go",
+        "container_rabbitmq.go",
+        "container_rabbitmq_test.go",
+        "container_s3.go",
+        "container_s3_test.go",
         "tracing_otel.go"
       ]
     },
@@ -420,11 +432,11 @@
       "optional": false,
       "include": [],
       "exclude": [
+        "extension_test.go",
         "portflow.go",
+        "portflow_probe_test.go",
         "portflow_test.go",
-        "wirefor_test.go",
-        "context_redis_empty.go",
-        "context_runtime_empty.go"
+        "wirefor_test.go"
       ]
     },
     {
@@ -476,26 +488,6 @@
       "exclude": []
     },
     {
-      "source": "cmd/cli",
-      "destination": "cmd/cli",
-      "optional": false,
-      "include": [],
-      "exclude": [
-        "activecaps.go",
-        "activecaps_test.go",
-        "capability.go",
-        "capability_test.go",
-        "check.go",
-        "check_test.go",
-        "main.go",
-        "new.go",
-        "new_test.go",
-        "source.go",
-        "upgrade.go",
-        "upgrade_test.go"
-      ]
-    },
-    {
       "source": "internal/profiles/profiles.go",
       "destination": "internal/profiles/profiles.go",
       "optional": false,
@@ -505,20 +497,6 @@
     {
       "source": "internal/profiles/seed_db.go",
       "destination": "internal/profiles/seed_db.go",
-      "optional": false,
-      "include": [],
-      "exclude": []
-    },
-    {
-      "source": "go.mod",
-      "destination": "go.mod",
-      "optional": false,
-      "include": [],
-      "exclude": []
-    },
-    {
-      "source": "go.sum",
-      "destination": "go.sum",
       "optional": false,
       "include": [],
       "exclude": []
@@ -633,6 +611,21 @@
   ],
   "templates": [
     {
+      "source": "go.mod",
+      "destination": "go.mod",
+      "kind": "gomod",
+      "data": {
+        "IncludeTUI": false,
+        "Module": "example.com/minimal"
+      }
+    },
+    {
+      "source": "go.sum",
+      "destination": "go.sum",
+      "kind": "gosum",
+      "data": {}
+    },
+    {
       "source": "tools/generator/render/templates/project/Makefile.tmpl",
       "destination": "Makefile",
       "kind": "build",
@@ -645,9 +638,12 @@
         "HasConf": true,
         "HasDatabase": true,
         "HasDockerfile": false,
+        "HasKafka": false,
         "HasLogcheck": true,
         "HasMySQL": true,
+        "HasRabbitMQ": false,
         "HasRedis": true,
+        "HasS3": false,
         "HasScripts": false,
         "Module": "example.com/minimal",
         "ProjectName": "minimal",
@@ -656,10 +652,20 @@
       }
     },
     {
+      "source": "tools/generator/render/templates/project/business.go.tmpl",
+      "destination": "internal/business/business.go",
+      "kind": "business",
+      "data": {}
+    },
+    {
       "source": "tools/generator/render/templates/project/registry.go.tmpl",
       "destination": "internal/profiles/registry/registry.go",
       "kind": "shape",
       "data": {
+        "BaseServices": [
+          "db",
+          "redis"
+        ],
         "Capabilities": [
           {
             "Alias": "encryptionmodule",
@@ -713,59 +719,10 @@
       "destination": "internal/profiles/minimal/assembly.go",
       "kind": "shape",
       "data": {
-        "Capabilities": [
-          {
-            "Alias": "encryptionmodule",
-            "Capability": "encryption",
-            "Drivers": null,
-            "HasDrivers": false,
-            "Path": "jimu/internal/capabilities/encryption",
-            "Ungated": true
-          },
-          {
-            "Alias": "notificationmodule",
-            "Capability": "notification",
-            "Drivers": null,
-            "HasDrivers": false,
-            "Path": "jimu/internal/capabilities/notification",
-            "Ungated": true
-          },
-          {
-            "Alias": "accessmodule",
-            "Capability": "access",
-            "Drivers": null,
-            "HasDrivers": false,
-            "Path": "jimu/internal/capabilities/access",
-            "Ungated": false
-          },
-          {
-            "Alias": "usermodule",
-            "Capability": "user",
-            "Drivers": null,
-            "HasDrivers": false,
-            "Path": "jimu/internal/capabilities/user",
-            "Ungated": false
-          },
-          {
-            "Alias": "authmodule",
-            "Capability": "auth",
-            "Drivers": [
-              "memory",
-              "redis"
-            ],
-            "HasDrivers": true,
-            "Path": "jimu/internal/capabilities/auth",
-            "Ungated": false
-          }
+        "BaseServices": [
+          "db",
+          "redis"
         ],
-        "Shape": "minimal"
-      }
-    },
-    {
-      "source": "tools/generator/render/templates/project/drivers.go.tmpl",
-      "destination": "internal/profiles/minimal/drivers.go",
-      "kind": "shape",
-      "data": {
         "Capabilities": [
           {
             "Alias": "encryptionmodule",
@@ -987,11 +944,26 @@
       }
     },
     {
-      "source": "cmd/cli/main.go",
+      "source": "tools/generator/render/templates/project/catalog_entries.go.tmpl",
+      "destination": "internal/capabilities/catalog/entries.go",
+      "kind": "text",
+      "data": {
+        "Content": "// Code generated by jimu new; DO NOT EDIT.\npackage catalog\n\nimport (\n\taccessmigrations \"jimu/internal/capabilities/access/migrations\"\n\tauthmigrations \"jimu/internal/capabilities/auth/migrations\"\n\ttenantmigrations \"jimu/internal/capabilities/tenant/migrations\"\n\tusermigrations \"jimu/internal/capabilities/user/migrations\"\n\tcontract \"jimu/internal/contract/metadata\"\n)\n\ntype catalogEntry struct {\n\tDescriptor contract.Descriptor\n}\n\nvar usermodule = catalogEntry{Descriptor: contract.Descriptor{\n\tName:         \"user\",\n\tMount:        contract.MountProtected,\n\tSoftRequires: []string{\"access\", \"tenant\"},\n\tProvides: []contract.ProvidedPort{\n\t\t{Name: \"user.info\"},\n\t\t{Name: \"user.account\"},\n\t},\n\tConsumes: []contract.ConsumedPort{\n\t\t{Name: \"access\", Required: false},\n\t\t{Name: \"tenant\", Required: false},\n\t\t{Name: \"tenant.info\", Required: false},\n\t\t{Name: \"outbox\", Required: false},\n\t},\n\tPermissions: []contract.Permission{\n\t\t{Name: \"用户列表\", Resource: \"/api/v1/users\", Action: \"GET\"},\n\t\t{Name: \"用户创建\", Resource: \"/api/v1/users\", Action: \"POST\"},\n\t\t{Name: \"用户详情\", Resource: \"/api/v1/users/*\", Action: \"GET\"},\n\t\t{Name: \"用户修改\", Resource: \"/api/v1/users/*\", Action: \"PUT\"},\n\t\t{Name: \"用户删除\", Resource: \"/api/v1/users/*\", Action: \"DELETE\"},\n\t},\n\tOwns:                []string{\"users\"},\n\tMigrations:          newPrefixedFS(usermigrations.FS, \"migrations\"),\n\tMigrationSchemaDeps: []string{\"tenant\"},\n\tBaseServices:        []contract.BaseService{contract.BaseServiceDatabase},\n}}\n\nvar accessmodule = catalogEntry{Descriptor: contract.Descriptor{\n\tName:         \"access\",\n\tRequires:     []string{\"user\"},\n\tMount:        contract.MountProtected,\n\tSoftRequires: []string{\"tenant\"},\n\tProvides: []contract.ProvidedPort{\n\t\t{Name: \"access\"},\n\t\t{Name: \"access.provisioning\"},\n\t},\n\tConsumes: []contract.ConsumedPort{\n\t\t{Name: \"tenant\", Required: false},\n\t\t{Name: \"tenant.info\", Required: false},\n\t\t{Name: \"tenant.role_store_binder\", Required: false},\n\t},\n\tPermissions: []contract.Permission{\n\t\t{Name: \"角色列表\", Resource: \"/api/v1/roles\", Action: \"GET\"},\n\t\t{Name: \"角色创建\", Resource: \"/api/v1/roles\", Action: \"POST\"},\n\t\t{Name: \"角色详情\", Resource: \"/api/v1/roles/*\", Action: \"GET\"},\n\t\t{Name: \"角色修改\", Resource: \"/api/v1/roles/*\", Action: \"PUT\"},\n\t\t{Name: \"角色删除\", Resource: \"/api/v1/roles/*\", Action: \"DELETE\"},\n\t\t{Name: \"角色权限详情\", Resource: \"/api/v1/roles/*/permissions\", Action: \"GET\"},\n\t\t{Name: \"角色分配权限\", Resource: \"/api/v1/roles/*/permissions\", Action: \"POST\"},\n\t\t{Name: \"角色选项\", Resource: \"/api/v1/roles/options\", Action: \"GET\"},\n\t\t{Name: \"权限列表\", Resource: \"/api/v1/permissions\", Action: \"GET\"},\n\t\t{Name: \"权限创建\", Resource: \"/api/v1/permissions\", Action: \"POST\"},\n\t\t{Name: \"权限详情\", Resource: \"/api/v1/permissions/*\", Action: \"GET\"},\n\t\t{Name: \"权限修改\", Resource: \"/api/v1/permissions/*\", Action: \"PUT\"},\n\t\t{Name: \"权限删除\", Resource: \"/api/v1/permissions/*\", Action: \"DELETE\"},\n\t\t{Name: \"用户分配角色\", Resource: \"/api/v1/users/*/roles\", Action: \"POST\"},\n\t},\n\tOwns:                []string{\"roles\", \"permissions\", \"role_permissions\", \"user_roles\"},\n\tMigrations:          newPrefixedFS(accessmigrations.FS, \"migrations\"),\n\tMigrationSchemaDeps: []string{\"tenant\"},\n\tBaseServices:        []contract.BaseService{contract.BaseServiceDatabase},\n}}\n\nvar tenantmodule = catalogEntry{Descriptor: contract.Descriptor{\n\tName:     \"tenant\",\n\tRequires: []string{\"user\", \"access\"},\n\tMount:    contract.MountProtected,\n\tProvides: []contract.ProvidedPort{\n\t\t{Name: \"tenant\"},\n\t\t{Name: \"tenant.info\"},\n\t\t{Name: \"tenant.provisioner\"},\n\t\t{Name: \"tenant.role_store_binder\"},\n\t},\n\tPermissions: []contract.Permission{\n\t\t{Name: \"租户列表\", Resource: \"/api/v1/tenants\", Action: \"GET\"},\n\t\t{Name: \"租户创建\", Resource: \"/api/v1/tenants\", Action: \"POST\"},\n\t\t{Name: \"租户详情\", Resource: \"/api/v1/tenants/*\", Action: \"GET\"},\n\t\t{Name: \"租户修改\", Resource: \"/api/v1/tenants/*\", Action: \"PUT\"},\n\t\t{Name: \"租户删除\", Resource: \"/api/v1/tenants/*\", Action: \"DELETE\"},\n\t\t{Name: \"套餐列表\", Resource: \"/api/v1/tenant-plans\", Action: \"GET\"},\n\t\t{Name: \"套餐创建\", Resource: \"/api/v1/tenant-plans\", Action: \"POST\"},\n\t\t{Name: \"套餐修改\", Resource: \"/api/v1/tenant-plans/*\", Action: \"PUT\"},\n\t\t{Name: \"套餐删除\", Resource: \"/api/v1/tenant-plans/*\", Action: \"DELETE\"},\n\t},\n\tOwns:         []string{\"tenants\", \"tenant_plans\"},\n\tMigrations:   newPrefixedFS(tenantmigrations.FS, \"migrations\"),\n\tBaseServices: []contract.BaseService{contract.BaseServiceDatabase},\n\tConfigs: []contract.ConfigSpec{\n\t\t{Section: \"tenant\"},\n\t},\n}}\n\nvar authmodule = catalogEntry{Descriptor: contract.Descriptor{\n\tName:         \"auth\",\n\tRequires:     []string{\"user\", \"access\"},\n\tMount:        contract.MountSelfManaged,\n\tSoftRequires: []string{\"tenant\", \"mfa\", \"captcha\", \"breach\"},\n\tDrivers:      []string{\"memory\", \"redis\"},\n\tProvides: []contract.ProvidedPort{\n\t\t{Name: \"auth\"},\n\t},\n\tConsumes: []contract.ConsumedPort{\n\t\t{Name: \"user.account\", Required: true},\n\t\t{Name: \"access.provisioning\", Required: false},\n\t\t{Name: \"tenant.provisioner\", Required: false},\n\t\t{Name: \"tenant\", Required: false},\n\t\t{Name: \"tenant.info\", Required: false},\n\t\t{Name: \"user.info\", Required: false},\n\t\t{Name: \"mfa\", Required: false},\n\t\t{Name: \"captcha\", Required: false},\n\t\t{Name: \"outbox\", Required: false},\n\t\t{Name: \"notification\", Required: false},\n\t\t{Name: \"encryption\", Required: false},\n\t\t{Name: \"breach\", Required: false},\n\t},\n\tDriverSpecs: []contract.DriverSpec{\n\t\t{Name: \"redis\", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},\n\t\t{Name: \"memory\", BaseServices: nil},\n\t},\n\tOwns:                    []string{\"login_histories\", \"password_histories\"},\n\tMigrations:              newPrefixedFS(authmigrations.FS, \"migrations\"),\n\tBaseServices:            []contract.BaseService{contract.BaseServiceDatabase},\n\tProtectedHTTPMiddleware: contract.ProtectedHTTPMiddlewarePrimary,\n\tConfigs: []contract.ConfigSpec{\n\t\t{Section: \"auth\"},\n\t},\n}}\n\nvar encryptionmodule = catalogEntry{Descriptor: contract.Descriptor{\n\tName:  \"encryption\",\n\tMount: contract.MountNone,\n\tProvides: []contract.ProvidedPort{\n\t\t{Name: \"encryption\"},\n\t},\n\tBaseServices: []contract.BaseService{contract.BaseServiceDatabase},\n}}\n\nvar notificationmodule = catalogEntry{Descriptor: contract.Descriptor{\n\tName:  \"notification\",\n\tMount: contract.MountNone,\n\tProvides: []contract.ProvidedPort{\n\t\t{Name: \"notification\"},\n\t},\n}}\n"
+      }
+    },
+    {
+      "source": "tools/generator/render/templates/project/catalog_fs.go.tmpl",
+      "destination": "internal/capabilities/catalog/fs.go",
+      "kind": "text",
+      "data": {}
+    },
+    {
+      "source": "tools/generator/render/templates/project/cli_main.go.tmpl",
       "destination": "cmd/cli/main.go",
       "kind": "cli",
       "data": {
-        "CLIImports": []
+        "CLIImports": [],
+        "Seed": true
       }
     },
     {
@@ -1007,9 +979,12 @@
         "HasConf": true,
         "HasDatabase": true,
         "HasDockerfile": false,
+        "HasKafka": false,
         "HasLogcheck": true,
         "HasMySQL": true,
+        "HasRabbitMQ": false,
         "HasRedis": true,
+        "HasS3": false,
         "HasScripts": false,
         "Module": "example.com/minimal",
         "ProjectName": "minimal",
@@ -1024,6 +999,95 @@
       "data": {}
     },
     {
+      "source": "tools/generator/render/templates/project/migration_embed.go.tmpl",
+      "destination": "internal/capabilities/user/migrations/embed.go",
+      "kind": "text",
+      "data": {
+        "Dialect": "mysql"
+      }
+    },
+    {
+      "source": "tools/generator/render/templates/project/migration_embed.go.tmpl",
+      "destination": "internal/capabilities/access/migrations/embed.go",
+      "kind": "text",
+      "data": {
+        "Dialect": "mysql"
+      }
+    },
+    {
+      "source": "tools/generator/render/templates/project/migration_embed.go.tmpl",
+      "destination": "internal/capabilities/tenant/migrations/embed.go",
+      "kind": "text",
+      "data": {
+        "Dialect": "mysql"
+      }
+    },
+    {
+      "source": "tools/generator/render/templates/project/migration_embed.go.tmpl",
+      "destination": "internal/capabilities/auth/migrations/embed.go",
+      "kind": "text",
+      "data": {
+        "Dialect": "mysql"
+      }
+    },
+    {
+      "source": "tools/generator/render/templates/project/drivers.go.tmpl",
+      "destination": "internal/profiles/minimal/drivers.go",
+      "kind": "shape",
+      "data": {
+        "BaseServices": [
+          "db",
+          "redis"
+        ],
+        "Capabilities": [
+          {
+            "Alias": "encryptionmodule",
+            "Capability": "encryption",
+            "Drivers": null,
+            "HasDrivers": false,
+            "Path": "jimu/internal/capabilities/encryption",
+            "Ungated": true
+          },
+          {
+            "Alias": "notificationmodule",
+            "Capability": "notification",
+            "Drivers": null,
+            "HasDrivers": false,
+            "Path": "jimu/internal/capabilities/notification",
+            "Ungated": true
+          },
+          {
+            "Alias": "accessmodule",
+            "Capability": "access",
+            "Drivers": null,
+            "HasDrivers": false,
+            "Path": "jimu/internal/capabilities/access",
+            "Ungated": false
+          },
+          {
+            "Alias": "usermodule",
+            "Capability": "user",
+            "Drivers": null,
+            "HasDrivers": false,
+            "Path": "jimu/internal/capabilities/user",
+            "Ungated": false
+          },
+          {
+            "Alias": "authmodule",
+            "Capability": "auth",
+            "Drivers": [
+              "memory",
+              "redis"
+            ],
+            "HasDrivers": true,
+            "Path": "jimu/internal/capabilities/auth",
+            "Ungated": false
+          }
+        ],
+        "Shape": "minimal"
+      }
+    },
+    {
       "source": "tools/generator/render/templates/project/assets_selection.go.tmpl",
       "destination": "tools/internal/profileassets/selection.go",
       "kind": "assets",
@@ -1035,7 +1099,16 @@
       "source": "tools/generator/render/templates/project/activecaps.go.tmpl",
       "destination": "cmd/cli/activecaps.go",
       "kind": "activecaps",
-      "data": null
+      "data": {
+        "Declared": [
+          "user",
+          "access",
+          "auth",
+          "encryption",
+          "notification"
+        ],
+        "ProfileName": "minimal"
+      }
     },
     {
       "source": "tools/generator/render/templates/project/selected.go.tmpl",
@@ -1050,18 +1123,6 @@
           "notification"
         ],
         "Name": "minimal"
-      }
-    },
-    {
-      "source": "tools/generator/render/templates/project/migration_module.go.tmpl",
-      "destination": "internal/capabilities/tenant/module.go",
-      "kind": "migration-module",
-      "data": {
-        "Name": "tenant",
-        "Owns": [
-          "tenants",
-          "tenant_plans"
-        ]
       }
     }
   ],
@@ -1188,38 +1249,6 @@
     },
     {
       "kind": "file-patch",
-      "from": "//go:build jimu_no_otel",
-      "to": "// 未启用 OTel 的构建：由生成器去掉 build tag",
-      "files": [
-        "internal/app/bootstrap_otel_empty.go"
-      ]
-    },
-    {
-      "kind": "file-patch",
-      "from": "//go:build jimu_no_otel",
-      "to": "// 未启用 OTel 的构建：由生成器去掉 build tag",
-      "files": [
-        "internal/app/container_otel_empty.go"
-      ]
-    },
-    {
-      "kind": "file-patch",
-      "from": "//go:build jimu_no_otel",
-      "to": "// 未启用 OTel 的构建：由生成器去掉 build tag",
-      "files": [
-        "internal/app/tracing_empty.go"
-      ]
-    },
-    {
-      "kind": "file-patch",
-      "from": "//go:build !jimu_lean \u0026\u0026 !jimu_nodb",
-      "to": "// 标准内核：由生成器去掉 build tag",
-      "files": [
-        "internal/app/container_mysql_store.go"
-      ]
-    },
-    {
-      "kind": "file-patch",
       "from": "serviceName            = \"jimu\"\n",
       "to": "serviceName            = \"minimal\"\n",
       "files": [
@@ -1308,7 +1337,6 @@
     "internal/app/bootstrap.go",
     "internal/app/bootstrap_http_test.go",
     "internal/app/bootstrap_metrics.go",
-    "internal/app/bootstrap_otel_empty.go",
     "internal/app/bootstrap_redis.go",
     "internal/app/capabilities_handler_test.go",
     "internal/app/capconfig.go",
@@ -1317,20 +1345,18 @@
     "internal/app/container_db.go",
     "internal/app/container_http_only_test.go",
     "internal/app/container_mysql_store.go",
-    "internal/app/container_otel_empty.go",
     "internal/app/container_redis.go",
     "internal/app/container_runtime.go",
     "internal/app/container_runtime_services_test.go",
+    "internal/app/optional_hooks.go",
     "internal/app/seed_test.go",
-    "internal/app/tracing_empty.go",
     "internal/assembly/assembly.go",
     "internal/assembly/assembly_test.go",
     "internal/assembly/context.go",
     "internal/assembly/context_auth.go",
     "internal/assembly/context_ports_test.go",
-    "internal/assembly/context_redis.go",
-    "internal/assembly/context_runtime.go",
     "internal/assembly/context_test.go",
+    "internal/business/business.go",
     "internal/capabilities/access/application/crud_test.go",
     "internal/capabilities/access/application/dto.go",
     "internal/capabilities/access/application/dto_test.go",
@@ -1364,6 +1390,7 @@
     "internal/capabilities/access/interfaces/router.go",
     "internal/capabilities/access/interfaces/user_roles.go",
     "internal/capabilities/access/interfaces/user_roles_test.go",
+    "internal/capabilities/access/migrations/embed.go",
     "internal/capabilities/access/migrations/mysql/001_roles_permissions.sql",
     "internal/capabilities/access/migrations/mysql/008_role_version.sql",
     "internal/capabilities/access/migrations/mysql/009_role_system_metadata.sql",
@@ -1410,6 +1437,7 @@
     "internal/capabilities/auth/memory/driver_test.go",
     "internal/capabilities/auth/memory/reset_store.go",
     "internal/capabilities/auth/memory/session.go",
+    "internal/capabilities/auth/migrations/embed.go",
     "internal/capabilities/auth/migrations/mysql/011_login_histories.sql",
     "internal/capabilities/auth/migrations/mysql/012_password_histories.sql",
     "internal/capabilities/auth/module.go",
@@ -1420,6 +1448,8 @@
     "internal/capabilities/auth/wire.go",
     "internal/capabilities/auth/wire_test.go",
     "internal/capabilities/catalog/catalog.go",
+    "internal/capabilities/catalog/entries.go",
+    "internal/capabilities/catalog/fs.go",
     "internal/capabilities/catalog/migration.go",
     "internal/capabilities/encryption/capability.go",
     "internal/capabilities/encryption/encryption.go",
@@ -1448,10 +1478,10 @@
     "internal/capabilities/notification/wire.go",
     "internal/capabilities/tenant/domain/plan.go",
     "internal/capabilities/tenant/domain/tenant.go",
+    "internal/capabilities/tenant/migrations/embed.go",
     "internal/capabilities/tenant/migrations/mysql/005_tenants.sql",
     "internal/capabilities/tenant/migrations/mysql/008_tenant_version.sql",
     "internal/capabilities/tenant/migrations/mysql/014_tenant_plans.sql",
-    "internal/capabilities/tenant/module.go",
     "internal/capabilities/user/account_port.go",
     "internal/capabilities/user/application/dto.go",
     "internal/capabilities/user/application/service.go",
@@ -1467,6 +1497,7 @@
     "internal/capabilities/user/interfaces/handler_test.go",
     "internal/capabilities/user/interfaces/router.go",
     "internal/capabilities/user/interfaces/router_test.go",
+    "internal/capabilities/user/migrations/embed.go",
     "internal/capabilities/user/migrations/mysql/001_users.sql",
     "internal/capabilities/user/migrations/mysql/004_user_totp.sql",
     "internal/capabilities/user/migrations/mysql/008_user_version.sql",
@@ -1485,18 +1516,19 @@
     "internal/contract/capability_test.go",
     "internal/contract/client.go",
     "internal/contract/client_test.go",
-    "internal/contract/composition.go",
     "internal/contract/events.go",
     "internal/contract/job.go",
+    "internal/contract/metadata/types.go",
     "internal/contract/module.go",
     "internal/contract/openapi.go",
     "internal/contract/openapi_test.go",
     "internal/contract/outbox_mq_port.go",
     "internal/contract/ports.go",
     "internal/contract/runtime.go",
-    "internal/contract/systemroles.go",
     "internal/contract/systemroles_test.go",
     "internal/platform/authz/casbin.go",
+    "internal/platform/authz/enforcer/casbin.go",
+    "internal/platform/authz/enforcer/roles.go",
     "internal/platform/authz/permission_middleware.go",
     "internal/platform/authz/roles.go",
     "internal/platform/authz/roles_test.go",
@@ -1638,6 +1670,8 @@
     "internal/platform/seedmodel/seedmodel_test.go",
     "internal/platform/tenant/tenant.go",
     "internal/platform/tenant/tenant_test.go",
+    "internal/platform/tenantctx/tenantctx.go",
+    "internal/platform/tenantid/tenantid.go",
     "internal/platform/tlsconf/tlsconf.go",
     "internal/platform/tlsconf/tlsconf_test.go",
     "internal/profiles/active/assembly.go",
@@ -1687,6 +1721,8 @@
     "tools/checkcapabilities/generator_boundary.go",
     "tools/checkcapabilities/imports.go",
     "tools/checkcapabilities/main.go",
+    "tools/checkcapabilities/mount.go",
+    "tools/checkcapabilities/root.go",
     "tools/checkcapabilities/structure.go",
     "tools/internal/heavydeps/heavydeps.go",
     "tools/internal/profileassets/profileassets.go",
@@ -1694,5 +1730,5 @@
     "tools/logcheck/main.go"
   ],
   "generated_file_sha256": {},
-  "digest": "sha256:47589283f9a6d9e45ba2e5cdb975577718d613808a9a5f913d6fd800e67c548d"
+  "digest": "sha256:ccf1b64d889c804c5ab918ed5f888387c9c0b564cb4d661c7e501287ec21aeae"
 }

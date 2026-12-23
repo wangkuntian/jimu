@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"jimu/internal/contract"
-	"jimu/tools/internal/profileassets"
+	contract "jimu/internal/contract/metadata"
+	"jimu/tools/internal/assetmeta"
 )
 
 // 本文件实现生成项目的**资产复制**（T6）：deploy/** 与 docs/openapi 的复制集派生、逐文件
@@ -37,7 +37,7 @@ func AssetsFor(set CapabilitySet) ([]string, error) {
 	for _, name := range set.Known {
 		known[name] = true
 	}
-	declared := profileassets.Declared()
+	declared := assetmeta.Declared()
 	selected := map[string]bool{}
 	for _, name := range set.Declared {
 		if len(known) > 0 && !known[name] {
@@ -45,24 +45,24 @@ func AssetsFor(set CapabilitySet) ([]string, error) {
 		}
 		// 没有声明资产的能力在 Declared() 里没有条目（绝大多数能力如此），不是错误。
 		for _, p := range declared["cap:"+name] {
-			if canonical := profileassets.Canonical(p); canonical != "" {
+			if canonical := assetmeta.Canonical(p); canonical != "" {
 				selected[canonical] = true
 			}
 		}
 	}
-	services, err := selectedRuntimeServices(set)
+	services, err := selectedBaseServices(set)
 	if err != nil {
 		return nil, err
 	}
 	// 内核运维资产随运行时服务裁剪；观测栈只随 full 形态携带。其余内核资产组
 	// 仍全形态携带，保证生成项目仍有基本的部署描述。
-	for group, paths := range profileassets.CoreGroups() {
+	for group, paths := range assetmeta.CoreGroups() {
 		if group == "observability" && set.Profile != "full" {
 			continue
 		}
 		for _, p := range paths {
-			if canonical := profileassets.Canonical(p); canonical != "" {
-				if canonical == "deploy/backup" && !services[contract.RuntimeServiceMySQL] {
+			if canonical := assetmeta.Canonical(p); canonical != "" {
+				if canonical == "deploy/backup" && !services[contract.BaseServiceDatabase] {
 					continue
 				}
 				selected[canonical] = true
@@ -72,8 +72,8 @@ func AssetsFor(set CapabilitySet) ([]string, error) {
 	return slices.Sorted(maps.Keys(selected)), nil
 }
 
-func selectedRuntimeServices(set CapabilitySet) (map[contract.RuntimeService]bool, error) {
-	services := map[contract.RuntimeService]bool{}
+func selectedBaseServices(set CapabilitySet) (map[contract.BaseService]bool, error) {
+	services := map[contract.BaseService]bool{}
 	if len(set.Declared) == 0 {
 		return services, nil
 	}
@@ -94,7 +94,7 @@ func selectedRuntimeServices(set CapabilitySet) (map[contract.RuntimeService]boo
 		if !ok {
 			continue
 		}
-		for _, service := range d.RuntimeServices {
+		for _, service := range d.BaseServices {
 			services[service] = true
 		}
 		for _, driver := range set.Drivers[name] {
@@ -102,7 +102,7 @@ func selectedRuntimeServices(set CapabilitySet) (map[contract.RuntimeService]boo
 				if spec.Name != driver {
 					continue
 				}
-				for _, service := range spec.RuntimeServices {
+				for _, service := range spec.BaseServices {
 					services[service] = true
 				}
 			}
@@ -129,14 +129,14 @@ func CopyAssets(root, dst string, assets []string) ([]string, error) {
 
 // assetFiles 返回 assets 前缀下会被复制的全部文件（仓库相对路径，升序去重）。
 //
-// 遍历口径与 profileassets.OwnershipIn **逐条一致**（跳过以 "." 开头的文件与目录），否则会出现
+// 遍历口径与 assetmeta.OwnershipIn **逐条一致**（跳过以 "." 开头的文件与目录），否则会出现
 // 「复制了但门禁校验不到」或「门禁要求存在却没复制」的静默不一致 —— 这正是 P2.6 把归属做成
 // 单一派生要避免的。符号链接既不跟随也不复制（CopyTree 同规则），但声明路径本身是符号链接时
 // fail-closed 报错：静默产出空目录比失败更难排查。
 func assetFiles(root string, assets []string) ([]string, error) {
 	found := map[string]bool{}
 	for _, raw := range assets {
-		prefix := profileassets.Canonical(raw)
+		prefix := assetmeta.Canonical(raw)
 		if prefix == "" {
 			return nil, fmt.Errorf("asset path %q is empty after canonicalization", raw)
 		}

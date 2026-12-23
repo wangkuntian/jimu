@@ -19,6 +19,8 @@ description: 在 jimu 框架仓内改动时使用：新增/删除能力、新增
 
 ## 本仓结构速记
 
+仓库是双 Go module：根模块 `jimu`（`cmd/server`、`internal/**`）与 `tools/` 下的 `jimu/tools`（CLI、生成器与门禁工具），依赖方向仅 `jimu/tools → jimu`。tools 模块命令用 `go -C tools ...`；`make test`/`make check` 覆盖两个模块，根模块 `go test ./...` 不运行 tools 包。
+
 | 路径 | 是什么 |
 |---|---|
 | `internal/platform/` | 平台基建（不可勾选）：JWT/Session/限流机制、db、租户上下文、Casbin 强制器、logger 等 |
@@ -29,8 +31,8 @@ description: 在 jimu 框架仓内改动时使用：新增/删除能力、新增
 | `internal/profiles/<name>/` | 保留的形态清单（`full`/`minimal`；`minimal` 已冻结）+ `registry`（形态总表）+ `active`（选点包）；`enterprise`/`machine`/`saas` 已退役 |
 | `internal/contract/` | 能力间端口与 `Descriptor` 定义 |
 | `cmd/server/` | 唯一入口：只 import `internal/assembly` 与选点包 `internal/profiles/active` |
-| `cmd/cli/` | `jimu` CLI（`migrate` / `seed` / `new` / `check` / `upgrade` / `capability create/add` / `apikey`） |
-| `tools/generator/` | 生成器：组合 resolver/preflight、manifest 与 upgrade planner/事务（`jimu new` / `check` / `upgrade` / `capability add`） |
+| `tools/cmd/jimu/`、`tools/cmd/cli/` | tools 模块（`jimu/tools`）的 `jimu` CLI（`migrate` / `seed` / `new` / `check` / `upgrade` / `capability create/add` / `apikey`）；`make build-cli` 构建到 `bin/jimu-cli` |
+| `tools/generator/` | tools 模块内的生成器：组合 resolver/preflight、manifest 与 upgrade planner/事务（`jimu new` / `check` / `upgrade` / `capability add`） |
 | `tools/*` | 门禁与报告工具（`checkcapabilities` / `composereport` / `profileoverlay` / `profileassets` / `generator`） |
 | `configs/*.yaml` | 内核段之外的能力配置段由各能力 `Descriptor.Configs` 声明并按启用集加载 |
 

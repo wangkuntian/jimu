@@ -9,7 +9,7 @@ package seedmodel
 import (
 	"time"
 
-	"jimu/internal/contract"
+	contract "jimu/internal/contract/metadata"
 
 	"gorm.io/gorm"
 )

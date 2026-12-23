@@ -49,8 +49,8 @@ func TestTemplatesDrift(t *testing.T) {
 			runGoInProject(t, opts.Dir, cache, "build", "./...")
 			out, err := runGoInProjectOutput(t, opts.Dir, cache, "run", "./tools/checkcapabilities")
 			require.NoError(t, err, "生成项目的 checkcapabilities 必须绿:\n%s", out)
-			// 第八条覆盖生成器核心与框架内部包的边界，少一条就是门禁被削弱的信号。
-			assert.Equal(t, 8, strings.Count(out, "✅ check-capabilities:"), "门禁必须仍是 8 条:\n%s", out)
+			// 第九条覆盖 MountNone 声明与 RegisterHTTP 实现的一致性，少一条就是门禁被削弱的信号。
+			assert.Equal(t, 9, strings.Count(out, "✅ check-capabilities:"), "门禁必须仍是 9 条:\n%s", out)
 		})
 	}
 }

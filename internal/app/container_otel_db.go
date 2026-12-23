@@ -2,11 +2,17 @@
 
 package app
 
-import gormotel "gorm.io/plugin/opentelemetry/tracing"
+import (
+	"gorm.io/gorm"
+	gormotel "gorm.io/plugin/opentelemetry/tracing"
+)
 
-func (s dbState) instrumentOTel() error {
-	if s.conn == nil {
-		return nil
+func init() {
+	dbOTelInstrument = func(handle any) error {
+		conn, _ := handle.(*gorm.DB)
+		if conn == nil {
+			return nil
+		}
+		return conn.Use(gormotel.NewPlugin())
 	}
-	return s.conn.Use(gormotel.NewPlugin())
 }

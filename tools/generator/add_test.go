@@ -42,15 +42,58 @@ import (
 // generateForTest 在 t.TempDir() 里生成一个项目并返回目录（module 默认 example.com/proj）。
 func generateForTest(t *testing.T, opts NewOptions) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "proj")
-	opts.Dir = dir
-	if opts.Module == "" {
-		opts.Module = "example.com/proj"
-	}
-	opts.NoTidy = true
-	_, err := newProjectForTest(t, opts)
+	return generateFixtureForTest(t, opts)
+}
+
+func TestCapabilityAddPreservesExplicitServicesAndPostgresDialect(t *testing.T) {
+	dir := generateForTest(t, NewOptions{Template: "auth", Services: "db:postgres"})
+	before, err := workspace.LoadProjectManifest(dir)
 	require.NoError(t, err)
-	return dir
+	require.Equal(t, []string{"db:postgres"}, before.Selection.Services)
+
+	t.Chdir(FrameworkRoot())
+	_, err = AddCapability(AddOptions{Name: "cache", Driver: "memory", Dir: dir})
+	require.NoError(t, err)
+
+	after, err := workspace.LoadProjectManifest(dir)
+	require.NoError(t, err)
+	assert.Equal(t, manifest.CurrentSchemaVersion, after.SchemaVersion)
+	assert.Equal(t, []string{"db:postgres"}, after.Selection.Services)
+	assert.Equal(t, before.Composition.BaseServices, after.Composition.BaseServices)
+	assert.Equal(t, before.Generation, after.Generation)
+	assert.Contains(t, after.Composition.Resolved, "cache")
+	assert.Contains(t, after.Composition.Requested, "cache")
+}
+
+func TestAddCapabilityHealsMissingBusinessSeed(t *testing.T) {
+	dir := generateForTest(t, NewOptions{Profile: "minimal"})
+	seedPath := filepath.Join(dir, filepath.FromSlash(businessSeedRel))
+	require.NoError(t, os.Remove(seedPath))
+	writeProjectFile(t, dir, "internal/business/custom.go", "package business\n// existing user code\n")
+
+	result, err := AddCapability(AddOptions{Dir: dir, Name: "dataops", From: FrameworkRoot()})
+	require.NoError(t, err)
+	require.FileExists(t, seedPath)
+	assert.Contains(t, readProjectFile(t, dir, businessSeedRel), "func Register(")
+	assert.Equal(t, "package business\n// existing user code\n", readProjectFile(t, dir, "internal/business/custom.go"))
+	assert.Contains(t, result.Changed, businessSeedRel)
+
+	loaded, err := workspace.LoadProjectManifest(dir)
+	require.NoError(t, err)
+	assert.NotContains(t, loaded.GeneratedFiles, businessSeedRel)
+	assert.NotContains(t, loaded.GeneratedFileSHA256, businessSeedRel)
+}
+
+func TestAddCapabilityBusinessSeedConflictFailsClosed(t *testing.T) {
+	dir := generateForTest(t, NewOptions{Profile: "minimal"})
+	seedPath := filepath.Join(dir, filepath.FromSlash(businessSeedRel))
+	require.NoError(t, os.Remove(seedPath))
+	require.NoError(t, os.Mkdir(seedPath, 0o755))
+	before := hashTree(t, dir)
+
+	_, err := AddCapability(AddOptions{Dir: dir, Name: "dataops", From: FrameworkRoot()})
+	require.ErrorContains(t, err, "conflict")
+	assert.Equal(t, before, hashTree(t, dir))
 }
 
 // TestAddCapabilityRefreshesGeneratedReport `capability add` 改变了能力集与文件数，项目里**已有**的
@@ -584,13 +627,14 @@ func TestManifestSaveLoadRoundTrip(t *testing.T) {
 	want := manifest.Document{
 		SchemaVersion: manifest.CurrentSchemaVersion,
 		Framework:     manifest.Framework{Module: "jimu", Version: "v0.3.3", Commit: "deadbeef", Dirty: true},
-		Selection:     manifest.Selection{Shape: "minimal", Profile: "minimal", Capabilities: []string{"user", "access", "queue"}, Drivers: map[string][]string{"queue": {"redis"}}},
+		Selection:     manifest.Selection{Shape: "minimal", Profile: "minimal", Capabilities: []string{"user", "access", "queue"}, Drivers: map[string][]string{"queue": {"redis"}}, Services: []string{}},
 		Composition: &manifest.Composition{
 			ContractVersion: manifest.CompositionContractVersion,
 			Requested:       []string{"access", "queue", "user"},
 			Resolved:        []string{"access", "queue", "user"},
 			AutoAdded:       []string{},
 			Drivers:         map[string][]string{"queue": {"redis"}},
+			BaseServices:    []string{},
 			Validity:        manifest.CompositionValidityValid,
 			Support:         manifest.CompositionSupportExperimental,
 		},
@@ -1002,7 +1046,7 @@ func TestAddCapabilityBatchUnblocksMinimalPreset(t *testing.T) {
 	doc, err := workspace.LoadProjectManifest(dir)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"user", "access", "auth"}, doc.Composition.Requested)
-	require.Equal(t, manifest.CompositionSupportExperimental, doc.Composition.Support)
+	require.Equal(t, manifest.CompositionSupportCertified, doc.Composition.Support)
 
 	build := exec.Command("go", "build", "./...")
 	build.Dir = dir

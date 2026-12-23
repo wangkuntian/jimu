@@ -22,7 +22,7 @@ func TestValidateDeclarationsComposition(t *testing.T) {
 					Drivers:  []string{"redis"},
 					Provides: []contract.ProvidedPort{{Name: "outbox_mq"}},
 					DriverSpecs: []contract.DriverSpec{
-						{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
+						{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
 					},
 				},
 				{
@@ -129,27 +129,27 @@ func TestValidateDeclarationsComposition(t *testing.T) {
 			wantErr: "outside Drivers",
 		},
 		{
-			name: "unknown driver runtime service",
+			name: "unknown driver base service",
 			caps: []contract.Descriptor{{
 				Name:        "a",
 				Drivers:     []string{"local"},
-				DriverSpecs: []contract.DriverSpec{{Name: "local", RuntimeServices: []contract.RuntimeService{"nats"}}},
+				DriverSpecs: []contract.DriverSpec{{Name: "local", BaseServices: []contract.BaseService{"nats"}}},
 			}},
 			known:   []string{"a"},
-			wantErr: "unknown runtime service",
+			wantErr: "unknown base service",
 		},
 		{
-			name: "duplicate driver runtime service",
+			name: "duplicate driver base service",
 			caps: []contract.Descriptor{{
 				Name:    "a",
 				Drivers: []string{"local"},
 				DriverSpecs: []contract.DriverSpec{{
-					Name:            "local",
-					RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis, contract.RuntimeServiceRedis},
+					Name:         "local",
+					BaseServices: []contract.BaseService{contract.BaseServiceRedis, contract.BaseServiceRedis},
 				}},
 			}},
 			known:   []string{"a"},
-			wantErr: "duplicates runtime service",
+			wantErr: "duplicates base service",
 		},
 	}
 
@@ -177,7 +177,7 @@ func TestResolveDeepCopiesCompositionFields(t *testing.T) {
 		Consumes:  []contract.ConsumedPort{{Name: "q", Required: true}},
 		Drivers:   []string{"redis"},
 		DriverSpecs: []contract.DriverSpec{
-			{Name: "redis", RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceRedis}},
+			{Name: "redis", BaseServices: []contract.BaseService{contract.BaseServiceRedis}},
 		},
 	}}
 
@@ -189,7 +189,7 @@ func TestResolveDeepCopiesCompositionFields(t *testing.T) {
 	got[0].Provides[0].Name = "mutated"
 	got[0].Consumes[0].Name = "mutated"
 	got[0].DriverSpecs[0].Name = "mutated"
-	got[0].DriverSpecs[0].RuntimeServices[0] = contract.RuntimeService("mutated")
+	got[0].DriverSpecs[0].BaseServices[0] = contract.BaseService("mutated")
 
 	again, err := Resolve(caps, nil)
 	if err != nil {
@@ -207,7 +207,7 @@ func TestResolveDeepCopiesCompositionFields(t *testing.T) {
 	if again[0].DriverSpecs[0].Name != "redis" {
 		t.Fatalf("DriverSpecs backing array leaked: %q", again[0].DriverSpecs[0].Name)
 	}
-	if again[0].DriverSpecs[0].RuntimeServices[0] != contract.RuntimeServiceRedis {
-		t.Fatalf("DriverSpecs.RuntimeServices backing array leaked: %q", again[0].DriverSpecs[0].RuntimeServices[0])
+	if again[0].DriverSpecs[0].BaseServices[0] != contract.BaseServiceRedis {
+		t.Fatalf("DriverSpecs.BaseServices backing array leaked: %q", again[0].DriverSpecs[0].BaseServices[0])
 	}
 }

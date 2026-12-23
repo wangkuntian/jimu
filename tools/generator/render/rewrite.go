@@ -126,7 +126,7 @@ func rewriteModuleFile(base, content, from, module string) (string, bool, error)
 	}
 	if base == "go.mod" {
 		updated, found := rewriteGoModDirective(content, from, module)
-		if !found && from != module {
+		if !found && !hasGoModModule(content, module) {
 			return content, false, fmt.Errorf("go.mod module directive %q was not found", from)
 		}
 		return updated, updated != content, nil
@@ -196,6 +196,17 @@ func rewriteDeployIdentifiers(content, name string) string {
 		content = strings.ReplaceAll(content, pair[0], pair[1])
 	}
 	return content
+}
+
+func hasGoModModule(content, module string) bool {
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		parts := strings.Fields(trimmed)
+		if len(parts) >= 2 && parts[0] == "module" && parts[1] == module {
+			return true
+		}
+	}
+	return false
 }
 
 func rewriteGoModDirective(content, from, module string) (string, bool) {

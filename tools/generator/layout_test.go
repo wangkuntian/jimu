@@ -43,6 +43,18 @@ func TestFrameworkRootRespectsTheConfigSearchDepth(t *testing.T) {
 	assert.Contains(t, err.Error(), "extra", "错误里应带上搜索起点便于定位")
 }
 
+func TestFrameworkRootFindsRootModuleFromToolsDir(t *testing.T) {
+	root, err := frameworkRoot()
+	require.NoError(t, err)
+	toolsDir := filepath.Join(root, "tools")
+	require.DirExists(t, toolsDir)
+
+	t.Chdir(toolsDir)
+	got, err := frameworkRoot()
+	require.NoError(t, err, "tools 模块的 go.mod 声明 jimu/tools，必须继续向上找到根 jimu 模块")
+	assert.Equal(t, root, got)
+}
+
 func TestParseCapabilitySetRejectsNeitherFlag(t *testing.T) {
 	_, err := ParseCapabilitySet("", "", "app")
 	require.ErrorContains(t, err, "--profile")

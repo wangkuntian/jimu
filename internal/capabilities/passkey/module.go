@@ -81,12 +81,12 @@ var migrationsFS embed.FS
 
 // Descriptor 声明 passkey 能力的静态描述。
 var Descriptor = contract.Descriptor{
-	Name:            "passkey",
-	Requires:        []string{"user", "auth"},
-	Migrations:      migrationsFS,
-	Owns:            []string{"webauthn_credentials"},
-	Mount:           contract.MountSelfManaged,
-	RuntimeServices: []contract.RuntimeService{contract.RuntimeServiceMySQL},
+	Name:         "passkey",
+	Requires:     []string{"user", "auth"},
+	Migrations:   migrationsFS,
+	Owns:         []string{"webauthn_credentials"},
+	Mount:        contract.MountSelfManaged,
+	BaseServices: []contract.BaseService{contract.BaseServiceDatabase},
 	Consumes: []contract.ConsumedPort{
 		{Name: "auth", Required: true},
 		{Name: contract.UserinfoPortName},

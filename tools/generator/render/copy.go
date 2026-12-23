@@ -56,6 +56,11 @@ func copyTree(sourceRoot, destinationRoot, source, destination string, includes,
 				return nil
 			}
 		}
+		// Nested module markers never enter generated projects; the root
+		// module baseline is synthesized separately from repo + tools go.mod.
+		if rel != "." && !entry.IsDir() && isNestedModuleMarker(entry.Name()) {
+			return nil
+		}
 		if entry.Type()&fs.ModeSymlink != 0 {
 			return fmt.Errorf("refusing symlink %s", path)
 		}
@@ -68,6 +73,10 @@ func copyTree(sourceRoot, destinationRoot, source, destination string, includes,
 		}
 		return copyFile(path, filepath.Join(destinationPath, filepath.FromSlash(rel)), fileInfo.Mode().Perm())
 	})
+}
+
+func isNestedModuleMarker(name string) bool {
+	return name == "go.mod" || name == "go.sum"
 }
 
 func isTransientEntry(name string) bool {

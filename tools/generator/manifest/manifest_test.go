@@ -12,13 +12,14 @@ func validDocument() Document {
 	return Document{
 		SchemaVersion: CurrentSchemaVersion,
 		Framework:     Framework{Module: "jimu", Version: "v0.3.3", Commit: "744c7a3"},
-		Selection:     Selection{Shape: "app", Profile: "minimal", Capabilities: []string{"tenant", "user"}},
+		Selection:     Selection{Shape: "app", Profile: "minimal", Capabilities: []string{"tenant", "user"}, Drivers: map[string][]string{}, Services: []string{}},
 		Composition: &Composition{
 			ContractVersion: CompositionContractVersion,
 			Requested:       []string{"tenant", "user"},
 			Resolved:        []string{"tenant", "user"},
 			AutoAdded:       []string{},
 			Drivers:         map[string][]string{},
+			BaseServices:    []string{},
 			Validity:        CompositionValidityValid,
 			Support:         CompositionSupportExperimental,
 		},
@@ -154,9 +155,9 @@ func TestValidateRejectsInvalidDocuments(t *testing.T) {
 			want: "itself",
 		},
 		{
-			name: "duplicate runtime service",
+			name: "duplicate base service",
 			edit: func(doc *Document) {
-				doc.Capabilities = []Capability{{Name: "auth", RuntimeServices: []string{"mysql", "mysql"}}}
+				doc.Capabilities = []Capability{{Name: "auth", BaseServices: []string{"db", "db"}}}
 			},
 			want: "duplicate",
 		},
@@ -385,6 +386,12 @@ func TestLoadUpgradesV2Manifest(t *testing.T) {
 	}
 	if doc.Composition.Support != CompositionSupportExperimental {
 		t.Fatalf("support = %q, want %q", doc.Composition.Support, CompositionSupportExperimental)
+	}
+	if len(doc.Selection.Services) != 0 {
+		t.Fatalf("selection.services = %v, want empty", doc.Selection.Services)
+	}
+	if len(doc.Composition.BaseServices) != 1 || doc.Composition.BaseServices[0] != "redis" {
+		t.Fatalf("composition.base_services = %v, want [redis]", doc.Composition.BaseServices)
 	}
 	if doc.Digest != mustDigest(t, doc) {
 		t.Fatal("upgraded v2 manifest digest does not match its v3 document")

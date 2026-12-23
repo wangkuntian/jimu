@@ -34,17 +34,22 @@ ENCRYPTION_KEY_FILE=/run/secrets/encryption_key
 | Auth | `auth.jwt_secret`、`auth.access_expire_min`、`auth.refresh_expire_day` | JWT 密钥和会话有效期；生产必须通过 Secret 注入 |
 | Tenant | `tenant.provisioning.enabled`、`tenant.provisioning.roles` | 可选开通式注册和租户角色模板 |
 | Security | `security.encryption_key`、`security.csrf_secret`、`security.ip_allowlist` | 字段加密、CSRF、IP 白名单和安全 Headers |
-| Queue | `queue.type`、`queue.retry.*` | `redis` / `kafka` / `rabbitmq` 队列 |
-| Storage | `storage.type` | `local` / `s3` / `oss` / `minio`；驱动必须编入当前 profile |
+| Kafka | `kafka.brokers` | 内核 Kafka 客户端 `KAFKA_BROKERS`，`queue:kafka` 等驱动消费注入客户端 |
+| RabbitMQ | `rabbitmq.url` | 内核 RabbitMQ 连接串 `RABBITMQ_URL`，`queue:rabbitmq` 等驱动消费注入客户端 |
+| S3 | `s3.endpoint`、`s3.region`、`s3.bucket`、`s3.access_key`、`s3.secret_key`、`s3.path_style` | 内核 S3/MinIO/OSS 兼容客户端，可由 `S3_*` 环境变量覆盖；`storage:s3` 等驱动消费注入客户端 |
+| Queue | `queue.type`、`queue.retry.*`、topic/queue 语义字段 | `redis` / `kafka` / `rabbitmq` 队列；连接字段在顶层 `redis`/`kafka`/`rabbitmq` 段 |
+| Storage | `storage.type`、本地驱动器 `base_dir`/`base_url` | `local` / `s3` / `oss` / `minio`；S3 连接字段在顶层 `s3` 段 |
 | Observability | `otel.enabled`、`otel.endpoint`、`otel.metrics_enabled` | OpenTelemetry OTLP tracing / metrics / logs |
 | Capabilities | `capabilities.enabled` | 留空表示启用当前 profile 的全部受门控能力 |
 
-## 模板差异
+## 预设差异
 
-- `basic-api`：只需要 HTTP、Management、Log；不读取数据库或 Redis 配置，启动不依赖外部服务。模板执行 `http.allowed_origins`、`http.trusted_proxies` 并写入基线安全 Header；不内置 TLS 和限流。
-- `auth-api`：额外需要 `db`、`redis`、`auth`；`make up` 会生成本地 `secrets/admin_password.txt` 和 `secrets/jwt_secret.txt`，并完成迁移与 seed。模板执行 CORS、可信代理和安全 Header；不内置登录锁定、全局限流或指标端点。
+- `minimal`：默认 0 能力、无基础服务；只读取 HTTP、Management、Log 等内核段，不读取数据库、Redis、Kafka、RabbitMQ 或 S3 配置，启动不依赖外部服务。显式 `--services=db:mysql,redis` 等会选择真实内核客户端、顶层配置段、空迁移 catalog 与对应部署资产。
+- `auth`：`user` + `access` + `auth`，有效基础服务为 `db`（默认 mysql 方言）+ `redis`；默认生成 Compose，`make up`/`make seed` 会生成本地 secrets、执行迁移与 seed。`--preset=auth --with=mfa` 可叠加能力；预设未隐含的额外 `--services`（auth 已隐含 redis，`--services=redis` 仍匹配）或 `--db=postgres` 会偏离预设支持键并标记 `experimental`。
+- `full`：全部 24 个能力，有效基础服务含 `db`、`redis`、`kafka`、`rabbitmq`、`s3`；AWS SDK 只出现在 `internal/platform/s3client` 与 `storage` 适配层。
 
-生成项目的配置键和默认值以其仓库内 `configs/app.yaml` 为准；不要从框架全量配置复制未选择的段。
+生成项目的配置键和默认值以其仓库内 `configs/app.yaml` 为准；不要从框架全量配置复制未选择的段。旧 schema 项目的 `queue.kafka.brokers`、`queue.rabbitmq.url` 与 `storage.{endpoint,region,bucket,access_key,secret_key,path_style}` 会由 `jimu check`/`upgrade` 以 `legacy_config_key` warning 提示改用顶层 `kafka.*`/`rabbitmq.*`/`s3.*`，不会自动改写。
+
 
 `APP_ENV` 会优先选择 `configs/app.<env>.yaml`；生成项目默认只有 `configs/app.yaml`，因此生产覆盖应通过环境变量或自行新增 `configs/app.prod.yaml`。`http.allowed_origins` 出现 `*` 时生成项目启动失败。
 
@@ -57,6 +62,6 @@ ENCRYPTION_KEY_FILE=/run/secrets/encryption_key
 - 由反向代理终止 TLS，并把 `http.trusted_proxies` 设为实际代理 IP/CIDR。
 - 在反向代理或网关设置限流；生成模板不读取 `server.rate_limit_*`。
 - 管理端口只对内网/探针开放；`management.enable_pprof` 保持关闭。
-- 使用 `configs/app.yaml` 中存在的键；`security.ip_allowlist`、字段加密等是框架完整服务的配置，不在 `basic-api` / `auth-api` 生成模板中。
+- 使用 `configs/app.yaml` 中存在的键；`security.ip_allowlist`、字段加密等是框架完整服务的配置，不在 `minimal` 生成模板中，需先选择对应能力/配置段。
 
-更完整的生产入口见[生产上线](PRODUCTION.md)、两个模板的检查清单和[安全策略](SECURITY.md)。
+更完整的生产入口见[生产上线](PRODUCTION.md)、三个预设的检查清单和[安全策略](SECURITY.md)。
