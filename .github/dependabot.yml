@@ -72,6 +72,76 @@ updates:
           - "minor"
           - "patch"
 
+  # tools 模块（jimu/tools）：独立 go.mod，依赖升级与 root 分开评估。
+  - package-ecosystem: "gomod"
+    directory: "/tools"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "02:15"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "go"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      aws-sdk:
+        patterns:
+          - "github.com/aws/aws-sdk-go-v2*"
+          - "github.com/aws/smithy-go"
+      opentelemetry:
+        patterns:
+          - "go.opentelemetry.io/*"
+      golang-x:
+        patterns:
+          - "golang.org/x/*"
+      google:
+        patterns:
+          - "google.golang.org/*"
+          - "cloud.google.com/*"
+      prometheus:
+        patterns:
+          - "github.com/prometheus/*"
+          - "github.com/beorn7/perks"
+          - "github.com/cespare/xxhash/*"
+      aliyun:
+        patterns:
+          - "github.com/alibabacloud-go/*"
+          - "github.com/aliyun/*"
+      clickhouse:
+        patterns:
+          - "github.com/ClickHouse/*"
+          - "github.com/go-faster/*"
+      gin:
+        patterns:
+          - "github.com/gin-gonic/*"
+          - "github.com/gin-contrib/*"
+      gorm:
+        patterns:
+          - "gorm.io/*"
+      casbin:
+        patterns:
+          - "github.com/casbin/*"
+      redis:
+        patterns:
+          - "github.com/redis/*"
+          - "github.com/alicebob/miniredis*"
+      excelize:
+        patterns:
+          - "github.com/xuri/*"
+      swagger:
+        patterns:
+          - "github.com/swaggo/*"
+      minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
   # GitHub Actions：单个 ["*"] 组收掉全部（原先只匹配 actions/*，漏掉 golangci-lint-action、
   # trivy-action、action-gh-release 等）
   - package-ecosystem: "github-actions"

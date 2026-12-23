@@ -43,6 +43,9 @@ jobs:
             exit 1
           fi
 
+      - name: "🧪 Verify the release-tag CLI with the embedded bundle"
+        run: make bundle-release-check
+
       - name: Verify tag points to current master tip
         run: |
           set -euo pipefail
@@ -77,6 +80,9 @@ jobs:
           flavor: release
           cache: "false"
 
+      - name: "📦 Pack the template bundle archive"
+        run: make bundle-pack
+
       - name: "🏗️ Build jimu-${{ matrix.goos }}-${{ matrix.goarch }}"
         env:
           GOOS: ${{ matrix.goos }}
@@ -84,9 +90,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
-            -ldflags "-X main.version=${GITHUB_REF_NAME} -X jimu.BundleVersion=${GITHUB_REF_NAME} -X jimu.BundleCommit=${GITHUB_SHA} -X jimu.BundleDirty=false -X jimu.ContractVersion=v0.1 -X jimu/internal/profiles.Version=${GITHUB_REF_NAME}" \
-            -o "dist/jimu-${GOOS}-${GOARCH}" ./cmd/jimu
+          CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go -C tools build -tags release \
+            -ldflags "-X main.version=${GITHUB_REF_NAME} -X jimu/tools/internal/templatebundle.BundleVersion=${GITHUB_REF_NAME} -X jimu/tools/internal/templatebundle.BundleCommit=${GITHUB_SHA} -X jimu/tools/internal/templatebundle.BundleDirty=false -X jimu/tools/internal/templatebundle.ContractVersion=v0.1 -X jimu/internal/profiles.Version=${GITHUB_REF_NAME}" \
+            -o "$PWD/dist/jimu-${GOOS}-${GOARCH}" ./cmd/jimu
 
       - name: "📤 Upload jimu-${{ matrix.goos }}-${{ matrix.goarch }}"
         uses: actions/upload-artifact@v7
@@ -128,12 +134,12 @@ jobs:
       - name: "🧾 Generate template bundle metadata"
         run: |
           set -euo pipefail
-          go run ./tools/bundlemeta \
-            --root . \
+          go -C tools run ./bundlemeta \
+            --root "$GITHUB_WORKSPACE" \
             --version "${GITHUB_REF_NAME}" \
             --commit "${GITHUB_SHA}" \
             --contract v0.1 \
-            --output dist/template-bundle.json
+            --output "$GITHUB_WORKSPACE/dist/template-bundle.json"
 
       - name: "🔐 Generate checksums"
         run: |

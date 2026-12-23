@@ -138,13 +138,13 @@ jobs:
           #   递增（-v2、-v3…）后重跑即可强制重建；新 key 必然未命中，旧条目由仓库 actions/cache
           #   配额（10 GB）LRU 淘汰。
           #   末尾的 `${{ github.sha }}` 是关键：Actions 的缓存条目按 key **不可变**，命中即
-          #   「只恢复不重存」。旧 key 只含 `hashFiles('go.sum')`，于是快照在首次保存那一刻就冻结，
+          #   「只恢复不重存」。旧 key 只含 `hashFiles('go.mod','go.sum','tools/go.mod','tools/go.sum')`，于是快照在首次保存那一刻就冻结，
           #   之后每个 commit 的 first-party 编译产物全部随 runner 丢弃 —— 每次都只有依赖是热的。
           #   带上 sha 后主 key 只在重跑同一 commit 时命中；正常路径是未命中 → 靠 restore-keys 拿
           #   最近一份快照 → 跑完把合并后的目录存成**新**条目，收益才能跨 commit 累积。
-          key: scaffold-gocache-v2-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: scaffold-gocache-v2-${{ runner.os }}-${{ hashFiles('go.mod','go.sum','tools/go.mod','tools/go.sum') }}-${{ github.sha }}
           restore-keys: |
-            scaffold-gocache-v2-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            scaffold-gocache-v2-${{ runner.os }}-${{ hashFiles('go.mod','go.sum','tools/go.mod','tools/go.sum') }}-
             scaffold-gocache-v2-${{ runner.os }}-
 
       - name: "🏗️ Run full scaffold shard"
@@ -159,9 +159,9 @@ jobs:
           start=$SECONDS
           set +e
           if [ -n "$MATRIX_TEST" ]; then
-            go test ./tools/generator/ -count=1 -timeout 60m -v -run "^$MATRIX_TEST$" 2>&1 | tee "$LOG"
+            go -C tools test ./generator/ -count=1 -timeout 60m -v -run "^$MATRIX_TEST$" 2>&1 | tee "$LOG"
           else
-            go test ./tools/generator/ -count=1 -timeout 60m -v -skip '^(TestGeneratedProjectBuildsAndVetsForEverySelection|TestGeneratedProjectTestTreeIsGreen|TestRepresentativeCompositionMatrix|TestUpgradeFixtures)$' 2>&1 | tee "$LOG"
+            go -C tools test ./generator/ -count=1 -timeout 60m -v -skip '^(TestGeneratedProjectBuildsAndVetsForEverySelection|TestGeneratedProjectTestTreeIsGreen|TestRepresentativeCompositionMatrix|TestUpgradeFixtures)$' 2>&1 | tee "$LOG"
           fi
           status=${PIPESTATUS[0]}
           set -e
@@ -227,11 +227,14 @@ jobs:
       - name: "🔎 Verify the template bundle source"
         run: make bundle-check
 
+      - name: "📦 Pack the template bundle archive"
+        run: make bundle-pack
+
       - name: "🏗️ Build the Release CLI"
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/clean-room"
-          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/clean-room/jimu" ./cmd/jimu
+          CGO_ENABLED=0 go -C tools build -tags release -o "$RUNNER_TEMP/clean-room/jimu" ./cmd/jimu
           cp scripts/clean_room_e2e.sh "$RUNNER_TEMP/clean-room/clean_room_e2e.sh"
           chmod +x "$RUNNER_TEMP/clean-room/jimu" "$RUNNER_TEMP/clean-room/clean_room_e2e.sh"
 

@@ -111,16 +111,19 @@ jobs:
           echo "✅ All files properly formatted"
 
       - name: "🔬 go vet"
-        run: go vet ./...
+        run: make vet
+
+      - name: "🔗 Dependency direction"
+        run: make check-dependency-direction
 
       - name: "🧾 Structured log usage check"
         run: make check-log-usage
 
-      - name: "🧹 golangci-lint"
+      - name: "🧹 golangci-lint (root)"
         uses: golangci/golangci-lint-action@v9
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
-          args: --timeout=5m
+          args: --config=${{ github.workspace }}/.golangci.yml --timeout=5m
           install-mode: goinstall
           # 关掉 config verify：它每次都要去 golangci-lint.run **下载 JSON schema**，
           # 那个站点超时就会让本步失败 ⇒ Lint & Policy 红 ⇒ PR Gate 红 ⇒ **所有 PR 被挡**
@@ -128,6 +131,15 @@ jobs:
           # 与 PR 内容无关）。关掉只失去「配置 schema 早检」这一层：非法 .golangci.yml
           # 仍会让下面的 `golangci-lint run` 直接报错，故风险很小。
           verify: false
+
+      - name: "🧹 golangci-lint (tools)"
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          working-directory: tools
+          args: --config=${{ github.workspace }}/.golangci.yml --timeout=5m
+          install-mode: goinstall
+          skip-cache: false
 
       - name: "🛡️ govulncheck"
         run: make govulncheck
@@ -185,7 +197,7 @@ jobs:
       # TestMinimalCompiledSurfaceIsMateriallySmaller（minimal ≤ 85% full / 路由 / 表 / 文件 / 行数）
       # 与 TestRenderReportPinsTheCommittedShape。本步非 race、约 23s，与分片并行、不在关键路径。
       - name: "🧪 Run the composereport package tests"
-        run: go test ./tools/composereport/... -count=1 -timeout 10m
+        run: go -C tools test ./composereport/... -count=1 -timeout 10m
       # 从 Coverage & Docs 的尾部移来（见该 job 的注释）：两者都不依赖分片产物，
       # 放这里与分片并行、不再占用关键路径尾部
       - name: "📋 Check OpenAPI is current"
@@ -247,7 +259,9 @@ jobs:
         # `scripts/test_shards.sh` 分片实际调用的那套**保持一致** —— 任一处新增 -tags /
         # -coverpkg / -gcflags 等会改变 instrumented 构建哈希的参数，都会让预热产物与分片需求
         # 不匹配：预热仍会「成功」并保存，但分片全部退回冷编译。**CI 不会报任何错。**
-        run: go test -race -covermode=atomic -coverprofile=/tmp/warmup.out -run='^$' ./...
+        run: |
+          go test -race -covermode=atomic -coverprofile=/tmp/warmup-root.out -run='^$' ./...
+          go -C tools test -race -covermode=atomic -coverprofile=/tmp/warmup-tools.out -run='^$' ./...
 
   # ── 代码域：分片（竞态 + 覆盖率，一遍跑完）─────────────────────────────────────
   shards:

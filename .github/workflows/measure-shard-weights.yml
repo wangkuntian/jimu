@@ -117,8 +117,8 @@ jobs:
             echo "::error::empty pattern for ${{ matrix.shard }}"
             exit 1
           fi
-          go test -race -v -count=1 -timeout 25m \
-            -run "^(${pattern})$" ./tools/generator \
+          go -C tools test -race -v -count=1 -timeout 25m \
+            -run "^(${pattern})$" ./generator \
             > "$RUNNER_TEMP/measure-${{ matrix.shard }}.log" 2>&1 || true
           grep -E '^--- (PASS|FAIL|SKIP): ' "$RUNNER_TEMP/measure-${{ matrix.shard }}.log" \
             | sed -E 's/^--- (PASS|FAIL|SKIP): ([^ ]+) \(([0-9.]+)s\)/\3\t\2/' \

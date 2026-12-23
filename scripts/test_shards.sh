@@ -25,7 +25,7 @@
 # **每个形态仍然在某个分片里被 `-race` 跑过**；跨形态关系（minimal ≤ 85% full 之类）由未设
 # JIMU_METRICS_PROFILES 时的完整度量断言（非 race 的 `Capability Gates` job 全量跑该包，整包 23s，
 # 见 ci.yml 的 `Run the composereport package tests`）。形态名单来自
-# `tools/profileoverlay -list`（registry 唯一来源），不写死。
+# `go -C tools run ./profileoverlay -list`（registry 唯一来源），不写死。
 #
 # generator 的用例切分：按**实测耗时**做 LPT 贪心装箱（见 `generator_shard_plan`）。
 # 权重来自 `scripts/test_shard_weights.tsv`（`shard-weights run` 生成，入库）；没有权重的用例
@@ -66,12 +66,13 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
-GENERATOR_PKG="./tools/generator"
+GENERATOR_PKG="./generator"
 
-# 模块 import 前缀从 go.mod 派生，**不写死 "jimu"**：脚本会被复制进生成项目，那里的模块名是
-# `--module` 指定的，写死会让分片口径与代码树对不上。`go test` 直接吃 import path，无需转 ./ 前缀。
+# 两个 Go module：root（jimu，仓库根）与 tools（jimu/tools，tools/ 目录）。
+# 模块 import 前缀从各自 go.mod 派生，不写死。`go test` 直接吃 import path。
 MODULE=$(go list -m | sed 's/ .*//')
-GENERATOR_IMPORT="$MODULE/tools/generator"
+TOOLS_MODULE=$(go -C tools list -m | sed 's/ .*//')
+GENERATOR_IMPORT="$TOOLS_MODULE/generator"
 
 # generator 分片数。改这里必须同时确认 .github/workflows/ci.yml 的 race 矩阵来自
 # `shards-json`（是自动派生的，无需手改）—— 分片名会自动变成 generator-1…generator-N。
@@ -91,21 +92,22 @@ SHARD_TEST_TIMEOUT=15m
 # packages.Load + 全闭包行数统计。当前只保留 full/minimal 两个 profile，因此切 2 片；
 # 每个形态仍被 `-race` 跑过。形态数变化时同步此值，避免出现空分片。
 COMPOSEREPORT_SHARDS=2
-COMPOSEREPORT_PKG="./tools/composereport"
-COMPOSEREPORT_IMPORT="$MODULE/tools/composereport"
+COMPOSEREPORT_PKG="./composereport"
+COMPOSEREPORT_IMPORT="$TOOLS_MODULE/composereport"
 # 与 tools/composereport/main_test.go 的 profileShardEnv 同名，它是这条切片的开关
 COMPOSEREPORT_ENV="JIMU_METRICS_PROFILES"
 
-# 当前模块的包（import path 形式）
+# 两个模块的包（import path 形式）：root 与 tools，各自在自己的 module 下 list。
 all_packages() {
   go list ./...
+  go -C tools list ./...
 }
 
 profiles_cache=""
-# 形态名从 registry 派生（`tools/profileoverlay -list` 是唯一来源），不写死在这份脚本里
+# 形态名从 registry 派生（`go -C tools run ./profileoverlay -list` 是唯一来源），不写死在这份脚本里
 all_profiles() {
   if [ -z "$profiles_cache" ]; then
-    profiles_cache=$(go run ./tools/profileoverlay -list)
+    profiles_cache=$(go -C tools run ./profileoverlay -list)
   fi
   printf '%s\n' "$profiles_cache"
 }
@@ -148,7 +150,7 @@ generator_tests_cache=""
 generator_test_list() {
   if [ -z "$generator_tests_cache" ]; then
     # shellcheck disable=SC2086  # 允许为空
-    generator_tests_cache=$(go test ${GENERATOR_LIST_FLAGS:-} -list '.*' "$GENERATOR_PKG" \
+    generator_tests_cache=$(go -C tools test ${GENERATOR_LIST_FLAGS:-} -list '.*' "$GENERATOR_PKG" \
       | grep -E '^Test' | sort -u)
   fi
   printf '%s\n' "$generator_tests_cache"
@@ -233,7 +235,7 @@ package_shard_names() {
 shard_packages() {
   case "$1" in
     core)
-      all_packages | grep -v -e "^$MODULE/internal/capabilities/" -e "^$MODULE/tools/" || true
+      all_packages | grep -v -e "^$MODULE/internal/capabilities/" -e "^$TOOLS_MODULE/" || true
       ;;
     caps-a | caps-b)
       local total half dirs patterns
@@ -261,7 +263,7 @@ shard_packages() {
       printf '%s\n' "$GENERATOR_IMPORT"
       ;;
     tools)
-      all_packages | grep "^$MODULE/tools/" \
+      all_packages | grep "^$TOOLS_MODULE/" \
         | grep -v -x -e "$GENERATOR_IMPORT" -e "$COMPOSEREPORT_IMPORT" || true
       ;;
     *)
@@ -290,7 +292,7 @@ _verify_packages() {
   fi
   _check_sets "分片未覆盖" "分片多出" "$all" "$(printf '%s\n' "$union" | uniq)" || rc=1
   if [ "$rc" -eq 0 ]; then
-    echo "✅ race 分片守卫（包）：$(printf '%s\n' "$all" | wc -l | tr -d ' ') 个包的并集 == go list ./... 且无重复"
+    echo "✅ race 分片守卫（包）：$(printf '%s\n' "$all" | wc -l | tr -d ' ') 个包的并集 == root + tools 的 go list ./... 且无重复"
   fi
   return "$rc"
 }
@@ -408,7 +410,7 @@ cmd_shard_weights() {
   trap 'rm -f "$tmp"' RETURN
   echo "▶ 测量 generator 用例耗时（-race，与 CI 同口径）…" >&2
   # `-v` 才能拿到每条用例的耗时；失败也要产出表（用已有耗时），故先落 tmp 再判退出码。
-  go test -race -v -count=1 -timeout "$SHARD_TEST_TIMEOUT" "$GENERATOR_PKG" >"$tmp" 2>&1 || rc=$?
+  go -C tools test -race -v -count=1 -timeout "$SHARD_TEST_TIMEOUT" "$GENERATOR_PKG" >"$tmp" 2>&1 || rc=$?
 
   grep -E '^--- (PASS|FAIL|SKIP): ' "$tmp" \
     | sed -E 's/^--- (PASS|FAIL|SKIP): ([^ ]+) \(([0-9.]+)s\)/\3\t\2/' \
@@ -527,10 +529,11 @@ cmd_run() {
   }
   # 覆盖率参数用「数组 + 变量」两份表示：数组给 go test 用，
   # 字符串给 GENERATOR_LIST_FLAGS 用（预编译必须带同样的参数才能复用编译产物）。
+  # profile 路径用绝对路径：tools 模块测试经 `go -C tools` 执行，相对路径会落到 tools/ 下。
   local cover_args=() cover_env=""
   if [ "$cover" -eq 1 ]; then
-    cover_args=(-covermode=atomic "-coverprofile=cover-${shard}.out")
-    cover_env="-covermode=atomic -coverprofile=cover-${shard}.out"
+    cover_args=(-covermode=atomic "-coverprofile=$ROOT/cover-${shard}.out")
+    cover_env="-covermode=atomic -coverprofile=$ROOT/cover-${shard}.out"
   fi
   # fail-closed：先证明分片清单没有落后于代码树。包集每次必查；用例/形态切片只在对应分片上查，
   # 且复用下面 go test 的 race 编译产物（不额外付编译费）。
@@ -552,7 +555,7 @@ cmd_run() {
         exit 1
       }
       echo "▶ race 分片 ${shard}：$GENERATOR_PKG 的 $(printf '%s' "$pattern" | tr '|' '\n' | wc -l | tr -d ' ') 条用例"
-      go test -race -run "^(${pattern})$" "$GENERATOR_IMPORT" -timeout "$SHARD_TEST_TIMEOUT" \
+      go -C tools test -race -run "^(${pattern})$" "$GENERATOR_PKG" -timeout "$SHARD_TEST_TIMEOUT" \
         ${cover_args[@]+"${cover_args[@]}"}
       ;;
     composereport-*)
@@ -564,10 +567,10 @@ cmd_run() {
       }
       echo "▶ race 分片 ${shard}：$COMPOSEREPORT_PKG 的形态 $profiles"
       # 注意：这里的 `-run '^TestProfileCompiledSurface$'` 只跑重型的那一条用例。该包**其余用例**
-      # 由 ci.yml 的 `Capability Gates` job 以非 race 全量 `go test ./tools/composereport/...` 覆盖
+      # 由 ci.yml 的 `Capability Gates` job 以非 race 全量 `go -C tools test ./composereport/...` 覆盖
       # （tools 分片显式排除本包）。改这里的 `-run` 前先确认那一侧仍在跑，否则会静默丢用例。
-      env "$COMPOSEREPORT_ENV=$profiles" go test -race -run '^TestProfileCompiledSurface$' \
-        "$COMPOSEREPORT_IMPORT" -timeout "$SHARD_TEST_TIMEOUT" ${cover_args[@]+"${cover_args[@]}"}
+      env "$COMPOSEREPORT_ENV=$profiles" go -C tools test -race -run '^TestProfileCompiledSurface$' \
+        "$COMPOSEREPORT_PKG" -timeout "$SHARD_TEST_TIMEOUT" ${cover_args[@]+"${cover_args[@]}"}
       ;;
     *)
       local pkgs
@@ -577,8 +580,21 @@ cmd_run() {
         exit 1
       }
       echo "▶ race 分片 ${shard}：$(printf '%s\n' "$pkgs" | wc -l | tr -d ' ') 个包"
-      # shellcheck disable=SC2086  # 包列表按空格拆分传给 go test
-      go test -race $pkgs -timeout "$SHARD_TEST_TIMEOUT" ${cover_args[@]+"${cover_args[@]}"}
+      local root_pkgs tool_pkgs
+      root_pkgs=$(printf '%s\n' "$pkgs" | grep -v "^$TOOLS_MODULE/" || true)
+      tool_pkgs=$(printf '%s\n' "$pkgs" | grep "^$TOOLS_MODULE/" || true)
+      if [ -n "$root_pkgs" ] && [ -n "$tool_pkgs" ]; then
+        echo "❌ 分片 $shard 同时覆盖 root 与 tools 模块的包，无法共享单一 coverprofile" >&2
+        exit 1
+      fi
+      if [ -n "$root_pkgs" ]; then
+        # shellcheck disable=SC2086  # 包列表按空格拆分传给 go test
+        go test -race $root_pkgs -timeout "$SHARD_TEST_TIMEOUT" ${cover_args[@]+"${cover_args[@]}"}
+      fi
+      if [ -n "$tool_pkgs" ]; then
+        # shellcheck disable=SC2086
+        go -C tools test -race $tool_pkgs -timeout "$SHARD_TEST_TIMEOUT" ${cover_args[@]+"${cover_args[@]}"}
+      fi
       ;;
   esac
 }
