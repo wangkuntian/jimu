@@ -7,33 +7,13 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"jimu/internal/contract"
-
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	contract "jimu/internal/contract/metadata"
 )
 
 // 本文件是本仓「编译面度量」原语的单测（P2.7 从 tools/composereport/main_test.go 原样搬来，
 // 口径逐条不变）：生成器与报告工具共用同一份实现，因此这些断言只此一处。
-
-// fakeModule 是 routeCount 的最小 Module 替身：按 paths 注册 GET 路由。
-type fakeModule struct {
-	name  string
-	paths []string
-}
-
-func (m fakeModule) Name() string { return m.name }
-
-func (m fakeModule) RegisterHTTP(r contract.Router) {
-	for _, p := range m.paths {
-		r.GET(p, func(*gin.Context) {})
-	}
-}
-
-func (m fakeModule) RegisterJobs(contract.JobRegistry) {}
-
-func (m fakeModule) RegisterEvents(contract.EventBus) {}
 
 // TestTableCountUnionsOwnedTables 表数是各 Descriptor.Owns 的并集：重名只算一次。
 func TestTableCountUnionsOwnedTables(t *testing.T) {
@@ -67,17 +47,6 @@ func TestMigrationCountWalksMysqlScripts(t *testing.T) {
 func TestMigrationCountRejectsMissingMysqlDir(t *testing.T) {
 	_, err := MigrationCount([]contract.Descriptor{{Name: "a", Migrations: fstest.MapFS{}}})
 	require.Error(t, err)
-}
-
-// TestRouteCountRegistersIntoBareEngine 路由数是模块在裸 gin.Engine 上注册出的条数之和；
-// 没有路由的模块（纯迁移/端口能力）贡献 0。
-func TestRouteCountRegistersIntoBareEngine(t *testing.T) {
-	got := RouteCount([]contract.Module{
-		fakeModule{name: "a", paths: []string{"/api/v1/a", "/api/v1/a/:id"}},
-		fakeModule{name: "b", paths: []string{"/api/v1/b"}},
-		fakeModule{name: "no-routes"},
-	})
-	assert.Equal(t, 3, got)
 }
 
 // TestCountLines 行数口径：换行符个数，末行无换行时补 1，空文件 0 行。

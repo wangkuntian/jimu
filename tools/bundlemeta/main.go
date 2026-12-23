@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	jimuassets "jimu"
-	"jimu/internal/templatesource"
+	jimuassets "jimu/tools/internal/templatebundle"
+	"jimu/tools/internal/templatesource"
 )
 
 func main() {

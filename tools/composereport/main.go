@@ -40,7 +40,7 @@ const modulePath = "jimu"
 type Metrics = projectmetrics.Metrics
 
 func main() {
-	root, err := os.Getwd()
+	root, err := profileoverlay.FindRepoRoot("")
 	if err != nil {
 		fail(err)
 	}
@@ -110,11 +110,15 @@ func measureAll(root string, profiles []string) ([]Metrics, error) {
 		if err != nil {
 			return nil, err
 		}
+		tags, err := profileoverlay.BuildTags(name)
+		if err != nil {
+			return nil, err
+		}
 		spec, err := projectReportSpec(root, name)
 		if err != nil {
 			return nil, err
 		}
-		m, err := projectmetrics.Measure(root, modulePath, spec, overlay)
+		m, err := projectmetrics.Measure(root, modulePath, spec, overlay, tags...)
 		if err != nil {
 			return nil, err
 		}
@@ -164,8 +168,17 @@ func buildSize(root, name string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	tags, err := profileoverlay.BuildTags(name)
+	if err != nil {
+		return 0, err
+	}
 	out := filepath.Join(dir, "jimu-"+name)
-	cmd := exec.CommandContext(context.Background(), "go", "build", "-overlay", overlayPath, "-o", out, "./cmd/server")
+	args := []string{"build"}
+	if len(tags) > 0 {
+		args = append(args, "-tags", strings.Join(tags, ","))
+	}
+	args = append(args, "-overlay", overlayPath, "-o", out, "./cmd/server")
+	cmd := exec.CommandContext(context.Background(), "go", args...)
 	cmd.Dir = root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

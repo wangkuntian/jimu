@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"jimu/internal/templatesource"
+	"jimu/tools/internal/templatesource"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

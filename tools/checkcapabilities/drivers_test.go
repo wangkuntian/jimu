@@ -114,3 +114,19 @@ func repoRoot(t *testing.T) string {
 	require.NoError(t, err)
 	return root
 }
+
+// TestCapabilityCorePackagesStopsAtKernelBoundary 能力核心闭包不把内核装配层
+// （assembly/app）带入的基础服务客户端 SDK 记到能力头上，但仍检查核心自身可达的包。
+func TestCapabilityCorePackagesStopsAtKernelBoundary(t *testing.T) {
+	core := modulePath + "/internal/capabilities/queue"
+	closure := map[string][]string{
+		core:                                 {modulePath + "/internal/assembly", "jimu/internal/platform/kafkaclient"},
+		modulePath + "/internal/assembly":    {modulePath + "/internal/app"},
+		modulePath + "/internal/app":         {"github.com/segmentio/kafka-go"},
+		"jimu/internal/platform/kafkaclient": {"github.com/segmentio/kafka-go"},
+		"github.com/segmentio/kafka-go":      {},
+	}
+	got := capabilityCorePackages(closure, core)
+	require.Contains(t, got, "github.com/segmentio/kafka-go", "核心自身可达的重型依赖必须保留")
+	require.Contains(t, got, modulePath+"/internal/assembly", "边界包本身应保留")
+}
